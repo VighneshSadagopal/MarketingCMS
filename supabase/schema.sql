@@ -1435,3 +1435,44 @@ create policy "page_access read" on public.page_access
 drop policy if exists "page_access owner writes" on public.page_access;
 create policy "page_access owner writes" on public.page_access
   for all to authenticated using (public.is_owner()) with check (public.is_owner());
+
+-- ---------------------------------------------------------------------------
+-- Broadcast emails: HTML email templates with a target send date.
+-- Owner only for now (in the app and here). Kept apart from posts and blogs,
+-- so they never show on the board, the calendar or anyone's My work.
+-- ---------------------------------------------------------------------------
+create table if not exists public.broadcast_emails (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(title) between 1 and 200),
+  subject text check (subject is null or char_length(subject) <= 200),
+  preheader text check (preheader is null or char_length(preheader) <= 300),
+  html text not null default '' check (octet_length(html) <= 1000000),
+  status text not null default 'draft' check (status in ('draft', 'ready', 'sent')),
+  send_at timestamptz,
+  created_by uuid default auth.uid() references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists broadcast_emails_send_at_idx on public.broadcast_emails (send_at);
+
+create or replace function public.broadcast_emails_touch()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists broadcast_emails_touch on public.broadcast_emails;
+create trigger broadcast_emails_touch before update on public.broadcast_emails
+  for each row execute function public.broadcast_emails_touch();
+
+alter table public.broadcast_emails enable row level security;
+
+drop policy if exists "broadcast_emails owner only" on public.broadcast_emails;
+create policy "broadcast_emails owner only" on public.broadcast_emails
+  for all to authenticated using (public.is_owner()) with check (public.is_owner());

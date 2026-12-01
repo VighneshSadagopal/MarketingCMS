@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { APP_PAGES, TEAM_ROLES, canOpenPage } from "@/lib/types";
 import type {
   AppPage,
+  BroadcastEmail,
   Campaign,
   CommentCounts,
   Content,
@@ -250,4 +251,22 @@ export async function getWorkFor(
     toReview: (toReview.data as Content[]) ?? [],
     graphics: (graphics.data as Content[]) ?? [],
   };
+}
+
+/** Broadcast emails, soonest target date first (no date last). Owner only: other people get none. */
+export async function getBroadcastEmails(): Promise<BroadcastEmail[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("broadcast_emails")
+    .select("id, title, subject, preheader, html, status, send_at, created_by, created_at, updated_at")
+    .order("send_at", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data as BroadcastEmail[] | null) ?? [];
+}
+
+export async function getBroadcastEmail(id: string): Promise<BroadcastEmail | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("broadcast_emails").select("*").eq("id", id).maybeSingle();
+  return (data as BroadcastEmail | null) ?? null;
 }

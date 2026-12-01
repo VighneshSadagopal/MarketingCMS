@@ -298,3 +298,29 @@ export type TeamMember = {
   full_name: string | null;
   avatar_url: string | null;
 };
+
+/** Broadcast emails: HTML templates with a target send date. Owner only for now. */
+export const EMAIL_STATUSES = [
+  { id: "draft", label: "Draft", dot: "#ffffff" },
+  { id: "ready", label: "Ready to send", dot: "#0462d2" },
+  { id: "sent", label: "Sent", dot: "#031a4b" },
+] as const;
+
+export type EmailStatus = (typeof EMAIL_STATUSES)[number]["id"];
+
+export function emailStatusMeta(id: EmailStatus) {
+  return EMAIL_STATUSES.find((s) => s.id === id) ?? EMAIL_STATUSES[0];
+}
+
+export type BroadcastEmail = {
+  id: string;
+  title: string;
+  subject: string | null;
+  preheader: string | null;
+  html: string;
+  status: EmailStatus;
+  send_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};

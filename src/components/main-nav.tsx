@@ -10,11 +10,13 @@ import { cn } from "@/lib/utils";
 const NAV_LABEL: Partial<Record<AppPage, string>> = { updates: "Updates" };
 
 /** My work, then the pages this person can open (set on the Permissions page). */
-export function MainNav({ pages }: { pages: AppPage[] }) {
+export function MainNav({ pages, isOwner = false }: { pages: AppPage[]; isOwner?: boolean }) {
   const pathname = usePathname();
   const links = [
     { href: "/", label: "My work" },
     ...APP_PAGES.filter((p) => pages.includes(p.id)).map((p) => ({ href: p.href, label: NAV_LABEL[p.id] ?? p.label })),
+    // Owner only for now; not on the Permissions page yet.
+    ...(isOwner ? [{ href: "/emails", label: "Emails" }] : []),
   ];
   return (
     <nav aria-label="Main" className="flex gap-1">
