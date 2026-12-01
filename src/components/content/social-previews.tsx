@@ -346,17 +346,25 @@ function FacebookPreview({ item, imageUrls }: Props) {
   );
 }
 
-/** One copy goes to both networks, so the preview shows it on each. */
-function MastodonFacebookPreview(p: Props) {
+/** One copy goes to both networks, so it's previewed on each, side by side. */
+function MastodonFacebookRow({ item, imageUrls, divided }: Props & { divided?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-bold text-muted-foreground">On Mastodon</span>
-        <MastodonPreview {...p} />
+    <div className={cn("flex flex-col gap-3", divided && "border-t border-border pt-6")}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="text-base font-extrabold">Mastodon / Facebook</h3>
+        <span className="text-[13px] font-semibold text-muted-foreground">
+          {mastodonCharCount(item.copy_mastodon)} / {MASTODON_CHAR_LIMIT} characters · same copy on both
+        </span>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-bold text-muted-foreground">On Facebook</span>
-        <FacebookPreview {...p} />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] items-start gap-6">
+        <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1.5">
+          <span className="text-[13px] font-bold text-muted-foreground">Mastodon</span>
+          <MastodonPreview item={item} imageUrls={imageUrls} />
+        </div>
+        <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1.5">
+          <span className="text-[13px] font-bold text-muted-foreground">Facebook</span>
+          <FacebookPreview item={item} imageUrls={imageUrls} />
+        </div>
       </div>
     </div>
   );
@@ -366,7 +374,7 @@ const PREVIEWS: Record<Platform, { label: string; render: (p: Props) => React.Re
   linkedin: { label: "LinkedIn", render: (p) => <LinkedInPreview {...p} /> },
   x: { label: "X", render: (p) => <XPreview {...p} /> },
   instagram: { label: "Instagram", render: (p) => <InstagramPreview {...p} /> },
-  mastodon: { label: "Mastodon / Facebook", render: (p) => <MastodonFacebookPreview {...p} /> },
+  mastodon: { label: "Mastodon / Facebook", render: (p) => <MastodonFacebookRow {...p} /> },
 };
 
 function PreviewColumn({ p, item, imageUrls }: Props & { p: Platform }) {
@@ -378,10 +386,6 @@ function PreviewColumn({ p, item, imageUrls }: Props & { p: Platform }) {
           <span className="text-[13px] font-semibold text-muted-foreground">
             {xCharCount(item.copy_x)} / {X_CHAR_LIMIT} characters
           </span>
-        ) : p === "mastodon" ? (
-          <span className="text-[13px] font-semibold text-muted-foreground">
-            {mastodonCharCount(item.copy_mastodon)} / {MASTODON_CHAR_LIMIT} characters
-          </span>
         ) : null}
       </div>
       {PREVIEWS[p].render({ item, imageUrls })}
@@ -391,6 +395,8 @@ function PreviewColumn({ p, item, imageUrls }: Props & { p: Platform }) {
 
 export function SocialPreviews({ item, imageUrls }: Props) {
   const platforms = item.platforms.length ? item.platforms : (["linkedin", "x", "instagram"] as Platform[]);
+  const top = platforms.filter((p) => p !== "mastodon");
+  const hasMastodon = platforms.includes("mastodon");
 
   return (
     <section aria-labelledby="previews-h" className="flex flex-col gap-4">
@@ -408,16 +414,23 @@ export function SocialPreviews({ item, imageUrls }: Props) {
             ))}
           </TabsList>
         </div>
-        <TabsContent value="all">
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] items-start gap-6">
-            {platforms.map((p) => (
-              <PreviewColumn key={p} p={p} item={item} imageUrls={imageUrls} />
-            ))}
-          </div>
+        <TabsContent value="all" className="flex flex-col gap-8">
+          {top.length ? (
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] items-start gap-6">
+              {top.map((p) => (
+                <PreviewColumn key={p} p={p} item={item} imageUrls={imageUrls} />
+              ))}
+            </div>
+          ) : null}
+          {hasMastodon ? <MastodonFacebookRow item={item} imageUrls={imageUrls} divided={top.length > 0} /> : null}
         </TabsContent>
         {platforms.map((p) => (
           <TabsContent key={p} value={p}>
-            <PreviewColumn p={p} item={item} imageUrls={imageUrls} />
+            {p === "mastodon" ? (
+              <MastodonFacebookRow item={item} imageUrls={imageUrls} />
+            ) : (
+              <PreviewColumn p={p} item={item} imageUrls={imageUrls} />
+            )}
           </TabsContent>
         ))}
       </Tabs>
