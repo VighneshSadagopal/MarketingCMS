@@ -118,6 +118,13 @@ export const APP_PAGES = [
     hint: "Generates the Slack summary for the team.",
     open: false,
   },
+  {
+    id: "emails",
+    label: "Broadcast emails",
+    href: "/emails",
+    hint: "HTML email templates: create, edit and delete them.",
+    open: false,
+  },
 ] as const;
 
 export type AppPage = (typeof APP_PAGES)[number]["id"];

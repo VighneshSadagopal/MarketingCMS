@@ -1476,3 +1476,28 @@ alter table public.broadcast_emails enable row level security;
 drop policy if exists "broadcast_emails owner only" on public.broadcast_emails;
 create policy "broadcast_emails owner only" on public.broadcast_emails
   for all to authenticated using (public.is_owner()) with check (public.is_owner());
+
+-- Broadcast emails can be shared from the Permissions page (closed for every role by default).
+alter table public.page_access drop constraint if exists page_access_page_check;
+alter table public.page_access add constraint page_access_page_check
+  check (page in ('board', 'blogs', 'calendar', 'campaigns', 'guidelines', 'updates', 'emails'));
+
+-- True for the owner, and for people whose role has been given the page on the Permissions page.
+create or replace function public.can_open_page(p_page text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.is_owner() or exists (
+    select 1 from public.page_access pa
+    join public.profiles pr on pr.team_role = pa.team_role
+    where pr.id = auth.uid() and pa.page = p_page and pa.allowed
+  );
+$$;
+
+drop policy if exists "broadcast_emails owner only" on public.broadcast_emails;
+drop policy if exists "broadcast_emails with access" on public.broadcast_emails;
+create policy "broadcast_emails with access" on public.broadcast_emails
+  for all to authenticated using (public.can_open_page('emails')) with check (public.can_open_page('emails'));

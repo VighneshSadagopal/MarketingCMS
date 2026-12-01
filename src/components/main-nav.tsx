@@ -7,16 +7,14 @@ import { APP_PAGES, type AppPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Menu names, where they differ from the page names on the Permissions page. */
-const NAV_LABEL: Partial<Record<AppPage, string>> = { updates: "Updates" };
+const NAV_LABEL: Partial<Record<AppPage, string>> = { updates: "Updates", emails: "Emails" };
 
 /** My work, then the pages this person can open (set on the Permissions page). */
-export function MainNav({ pages, isOwner = false }: { pages: AppPage[]; isOwner?: boolean }) {
+export function MainNav({ pages }: { pages: AppPage[] }) {
   const pathname = usePathname();
   const links = [
     { href: "/", label: "My work" },
     ...APP_PAGES.filter((p) => pages.includes(p.id)).map((p) => ({ href: p.href, label: NAV_LABEL[p.id] ?? p.label })),
-    // Owner only for now; not on the Permissions page yet.
-    ...(isOwner ? [{ href: "/emails", label: "Emails" }] : []),
   ];
   return (
     <nav aria-label="Main" className="flex gap-1">

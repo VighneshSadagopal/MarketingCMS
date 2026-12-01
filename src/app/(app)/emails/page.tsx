@@ -14,12 +14,12 @@ export default async function EmailsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-2">
           <span className="font-label text-[13px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-            Owner only
+            Email templates
           </span>
           <h1 className="text-[28px] leading-tight font-extrabold tracking-[-0.01em]">Broadcast emails</h1>
           <p className="text-[15px] text-muted-foreground">
-            HTML email templates with a target send date. They stay off the board and the calendar, and only you can see
-            them.
+            HTML email templates with a target send date. They stay off the board and the calendar. Only the owner and
+            roles given Broadcast emails on the Permissions page can see them.
           </p>
         </div>
         <Button asChild>

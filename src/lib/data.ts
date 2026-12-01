@@ -253,7 +253,7 @@ export async function getWorkFor(
   };
 }
 
-/** Broadcast emails, soonest target date first (no date last). Owner only: other people get none. */
+/** Broadcast emails, soonest target date first (no date last). People without access get none (database rule). */
 export async function getBroadcastEmails(): Promise<BroadcastEmail[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
