@@ -98,6 +98,38 @@ export function canApprove(p: Pick<Profile, "role" | "team_role">) {
   return p.role === "owner" || p.team_role === "content_approver";
 }
 
+/** Pages the owner can open or close for each team role on the Permissions page. */
+export const APP_PAGES = [
+  { id: "board", label: "Board", href: "/board", hint: "The kanban board of all posts and blogs.", open: true },
+  { id: "blogs", label: "Blogs", href: "/blogs", hint: "Blog list, new blogs and blog ideas.", open: true },
+  { id: "calendar", label: "Calendar", href: "/calendar", hint: "The marketing calendar and post ideas.", open: true },
+  { id: "campaigns", label: "Campaigns", href: "/campaigns", hint: "Campaign list, details and settings.", open: true },
+  {
+    id: "guidelines",
+    label: "Content guidelines",
+    href: "/guidelines",
+    hint: "Tone, audiences and posting rules.",
+    open: true,
+  },
+  {
+    id: "updates",
+    label: "Daily update",
+    href: "/updates",
+    hint: "Generates the Slack summary for the team.",
+    open: false,
+  },
+] as const;
+
+export type AppPage = (typeof APP_PAGES)[number]["id"];
+
+/** Which pages each team role can open. */
+export type PageAccess = Record<TeamRole, Record<AppPage, boolean>>;
+
+/** The owner can open every page; everyone else follows the Permissions page. */
+export function canOpenPage(p: Pick<Profile, "role" | "team_role">, page: AppPage, access: PageAccess) {
+  return p.role === "owner" || access[p.team_role]?.[page] === true;
+}
+
 export function isDesigner(p: Pick<Profile, "role" | "team_role">) {
   return p.role !== "owner" && p.team_role === "designer";
 }

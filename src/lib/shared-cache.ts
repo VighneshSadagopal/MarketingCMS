@@ -3,6 +3,7 @@ export const SHARED_CACHE = {
   team: 600,
   campaigns: 600,
   "comment-counts": 120,
+  "page-access": 600,
 } as const;
 
 export type SharedTag = keyof typeof SHARED_CACHE;

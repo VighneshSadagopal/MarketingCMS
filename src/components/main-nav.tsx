@@ -3,25 +3,22 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { APP_PAGES, type AppPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const LINKS = [
-  { href: "/", label: "My work" },
-  { href: "/board", label: "Board" },
-  { href: "/blogs", label: "Blogs" },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/campaigns", label: "Campaigns" },
-  { href: "/guidelines", label: "Content guidelines" },
-];
+/** Menu names, where they differ from the page names on the Permissions page. */
+const NAV_LABEL: Partial<Record<AppPage, string>> = { updates: "Updates" };
 
-/** Owner-only links. */
-const OWNER_LINKS = [{ href: "/updates", label: "Updates" }];
-
-export function MainNav({ isOwner = false }: { isOwner?: boolean }) {
+/** My work, then the pages this person can open (set on the Permissions page). */
+export function MainNav({ pages }: { pages: AppPage[] }) {
   const pathname = usePathname();
+  const links = [
+    { href: "/", label: "My work" },
+    ...APP_PAGES.filter((p) => pages.includes(p.id)).map((p) => ({ href: p.href, label: NAV_LABEL[p.id] ?? p.label })),
+  ];
   return (
     <nav aria-label="Main" className="flex gap-1">
-      {[...LINKS, ...(isOwner ? OWNER_LINKS : [])].map((l) => {
+      {links.map((l) => {
         const active =
           l.href === "/"
             ? pathname === "/"

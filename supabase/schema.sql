@@ -1412,3 +1412,26 @@ alter table public.content add constraint content_platforms_check
   check (platforms <@ array['linkedin', 'x', 'instagram', 'mastodon']::text[]);
 alter table public.post_ideas add constraint post_ideas_platforms_check
   check (platforms <@ array['linkedin', 'x', 'instagram', 'mastodon']::text[]);
+
+-- ---------------------------------------------------------------------------
+-- Page permissions: which pages each team role can open. The owner can open every page.
+-- A missing row means the page's default (see APP_PAGES in src/lib/types.ts):
+-- every page is open by default except Daily update.
+-- ---------------------------------------------------------------------------
+create table if not exists public.page_access (
+  team_role public.team_role not null,
+  page text not null check (page in ('board', 'blogs', 'calendar', 'campaigns', 'guidelines', 'updates')),
+  allowed boolean not null,
+  updated_at timestamptz not null default now(),
+  primary key (team_role, page)
+);
+
+alter table public.page_access enable row level security;
+
+drop policy if exists "page_access read" on public.page_access;
+create policy "page_access read" on public.page_access
+  for select to authenticated using (true);
+
+drop policy if exists "page_access owner writes" on public.page_access;
+create policy "page_access owner writes" on public.page_access
+  for all to authenticated using (public.is_owner()) with check (public.is_owner());

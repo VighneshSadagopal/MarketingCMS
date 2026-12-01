@@ -7,13 +7,16 @@ import { createClient as createTokenClient } from "@supabase/supabase-js";
 
 import { SHARED_CACHE, type SharedTag } from "@/lib/shared-cache";
 import { createClient } from "@/lib/supabase/server";
+import { APP_PAGES, TEAM_ROLES, canOpenPage } from "@/lib/types";
 import type {
+  AppPage,
   Campaign,
   CommentCounts,
   Content,
   ContentKind,
   ContentComment,
   PostIdea,
+  PageAccess,
   Profile,
   TeamMember,
 } from "@/lib/types";
@@ -86,6 +89,29 @@ export const getTeam = cache((): Promise<Profile[]> =>
     return (data as Profile[] | null) ?? [];
   }),
 );
+
+/** Which pages each team role can open: the Permissions page's settings, with defaults filled in. */
+export const getPageAccess = cache((): Promise<PageAccess> =>
+  sharedQuery("page-access", async (db) => {
+    const { data, error } = await db.from("page_access").select("team_role, page, allowed");
+    if (error) throw new Error(error.message);
+    const access = Object.fromEntries(
+      TEAM_ROLES.map((r) => [r.id, Object.fromEntries(APP_PAGES.map((p) => [p.id, p.open]))]),
+    ) as PageAccess;
+    for (const row of (data ?? []) as { team_role: string; page: string; allowed: boolean }[]) {
+      const role = access[row.team_role as keyof PageAccess];
+      if (role && row.page in role) role[row.page as AppPage] = row.allowed;
+    }
+    return access;
+  }),
+);
+
+/** Sends people who can't open a page back to My work. Call at the top of each protected page. */
+export async function requirePage(page: AppPage): Promise<Profile> {
+  const [me, access] = await Promise.all([getCurrentProfile(), getPageAccess()]);
+  if (!canOpenPage(me, page, access)) redirect(`/?no-access=${page}`);
+  return me;
+}
 
 /** Every post, or every blog, for the board and the Blogs page. */
 export async function getAllContent(kind: ContentKind = "post"): Promise<Content[]> {

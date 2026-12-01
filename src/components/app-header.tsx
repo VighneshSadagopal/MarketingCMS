@@ -5,9 +5,9 @@ import { MainNav } from "@/components/main-nav";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { UserMenu } from "@/components/user-menu";
 import { Button } from "@/components/ui/button";
-import { canCreateContent, type Profile } from "@/lib/types";
+import { canCreateContent, type AppPage, type Profile } from "@/lib/types";
 
-export function AppHeader({ profile }: { profile: Profile }) {
+export function AppHeader({ profile, pages }: { profile: Profile; pages: AppPage[] }) {
   return (
     <header className="night flex flex-wrap items-center justify-between gap-4 border-b border-white/25 bg-navy-900 px-4 py-3 text-white sm:px-8">
       <div className="flex flex-wrap items-center gap-4 sm:gap-8">
@@ -18,7 +18,7 @@ export function AppHeader({ profile }: { profile: Profile }) {
             <span className="text-xs font-semibold tracking-[0.12em] text-ice-100/70 uppercase">Marketing CMS</span>
           </span>
         </Link>
-        <MainNav isOwner={profile.role === "owner"} />
+        <MainNav pages={pages} />
       </div>
       <div className="flex items-center gap-2 sm:gap-4">
         {/* The only way to add content from the header, so it stays visible on phones (icon only there). */}
