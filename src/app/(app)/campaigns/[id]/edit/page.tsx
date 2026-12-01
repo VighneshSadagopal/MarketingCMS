@@ -11,7 +11,7 @@ export default async function EditCampaignPage({ params }: { params: Promise<{ i
   if (!campaign) notFound();
   // UTM campaign names already used in this campaign's posts, offered as one-click choices.
   const usedUtm = utmCampaignsIn(
-    posts.flatMap((p) => [p.copy_linkedin, p.copy_x, p.copy_x_reply, p.copy_instagram, p.link_url]),
+    posts.flatMap((p) => [p.copy_linkedin, p.copy_x, p.copy_x_reply, p.copy_instagram, p.copy_mastodon, p.link_url]),
   );
 
   return (

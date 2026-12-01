@@ -20,6 +20,7 @@ export const PLATFORMS = [
   { id: "linkedin", label: "LinkedIn" },
   { id: "x", label: "X" },
   { id: "instagram", label: "Instagram" },
+  { id: "mastodon", label: "Mastodon / Facebook" },
 ] as const;
 
 export type Platform = (typeof PLATFORMS)[number]["id"];
@@ -41,6 +42,23 @@ export function xCharCount(text: string | null | undefined): number {
   if (!text) return 0;
   return text.replace(LINK_PATTERN, "").trim().length;
 }
+
+/** The shared Mastodon / Facebook copy is limited to Mastodon's 500 characters. */
+export const MASTODON_CHAR_LIMIT = 500;
+
+/** Mastodon counts every link as 23 characters, however long it is. */
+const MASTODON_LINK_CHARS = 23;
+
+/**
+ * Characters that count towards the Mastodon limit: the copy, with each link counted as 23.
+ * Must match mastodon_char_count() in supabase/schema.sql.
+ */
+export function mastodonCharCount(text: string | null | undefined): number {
+  if (!text) return 0;
+  // Count characters, not UTF-16 units, so an emoji counts once (as in Postgres).
+  return Array.from(text.trim().replace(LINK_PATTERN, "x".repeat(MASTODON_LINK_CHARS))).length;
+}
+
 export const MAX_IMAGES = 4;
 
 export type Role = "owner" | "member";
@@ -121,6 +139,8 @@ export type Content = {
   /** Optional first reply the same X account posts under the post (the rest of the details). No limit. */
   copy_x_reply: string | null;
   copy_instagram: string | null;
+  /** One copy for both Mastodon and Facebook, up to 500 characters. */
+  copy_mastodon: string | null;
   hashtags: string | null;
   link_url: string | null;
   /** Blogs only: the article text and SEO keywords. */

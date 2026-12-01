@@ -1373,3 +1373,42 @@ alter table public.campaigns add column if not exists utm_campaign text;
 alter table public.campaigns drop constraint if exists campaigns_utm_campaign_check;
 alter table public.campaigns add constraint campaigns_utm_campaign_check
   check (utm_campaign is null or utm_campaign ~ '^[a-z0-9][a-z0-9_-]{0,99}$');
+
+-- ---------------------------------------------------------------------------
+-- Mastodon / Facebook: one shared copy, up to Mastodon's 500 characters.
+-- Each link counts as 23 characters, as on Mastodon.
+-- Must match mastodonCharCount() in src/lib/types.ts.
+-- ---------------------------------------------------------------------------
+alter table public.content add column if not exists copy_mastodon text;
+
+create or replace function public.mastodon_char_count(t text)
+returns integer
+language sql
+immutable
+as $$
+  select coalesce(
+    char_length(regexp_replace(btrim(t, E' \t\r\n'), '(https?://|www\.)\S+', repeat('x', 23), 'gi')),
+    0
+  );
+$$;
+
+alter table public.content drop constraint if exists content_copy_mastodon_chars;
+alter table public.content
+  add constraint content_copy_mastodon_chars check (public.mastodon_char_count(copy_mastodon) <= 500);
+
+-- Allow 'mastodon' as a platform on posts and calendar ideas.
+do $$
+declare r record;
+begin
+  for r in
+    select conrelid::regclass as tbl, conname from pg_constraint
+    where contype = 'c' and conrelid in ('public.content'::regclass, 'public.post_ideas'::regclass)
+      and pg_get_constraintdef(oid) like '%platforms%instagram%'
+  loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+  end loop;
+end $$;
+alter table public.content add constraint content_platforms_check
+  check (platforms <@ array['linkedin', 'x', 'instagram', 'mastodon']::text[]);
+alter table public.post_ideas add constraint post_ideas_platforms_check
+  check (platforms <@ array['linkedin', 'x', 'instagram', 'mastodon']::text[]);

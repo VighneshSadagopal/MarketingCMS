@@ -13,11 +13,21 @@ import {
   Send,
   Share,
   BarChart3,
+  Globe,
+  Reply,
+  Star,
   ThumbsUp,
 } from "lucide-react";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { X_CHAR_LIMIT, xCharCount, type Content, type Platform } from "@/lib/types";
+import {
+  MASTODON_CHAR_LIMIT,
+  mastodonCharCount,
+  X_CHAR_LIMIT,
+  xCharCount,
+  type Content,
+  type Platform,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = { item: Content; imageUrls: string[] };
@@ -259,10 +269,104 @@ function InstagramPreview({ item, imageUrls }: Props) {
   );
 }
 
+function MastodonPreview({ item, imageUrls }: Props) {
+  const text = body(item.copy_mastodon, item.hashtags, item.link_url);
+  return (
+    <article
+      aria-label="Mastodon post preview"
+      className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-white px-4 py-3.5 font-[system-ui] text-[#282c37]"
+    >
+      <div className="flex items-center gap-2.5">
+        <span className="flex size-[46px] shrink-0 items-center justify-center rounded-lg bg-navy-800 font-label text-sm font-semibold text-white">
+          DA
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[15px] font-bold">DrupalAsia</span>
+          <span className="truncate text-sm text-[#606984]">@drupalasia</span>
+        </div>
+        <span className="flex items-center gap-1 text-sm text-[#606984]">
+          <Globe className="size-3.5" aria-label="Public" />
+          now
+        </span>
+      </div>
+      <p className="text-[15px] leading-[1.45] whitespace-pre-line [overflow-wrap:anywhere]">
+        <Hashtagged text={text} tagClass="text-[#563acc]" />
+      </p>
+      <ImageGrid urls={imageUrls} aspect="aspect-video" rounded="rounded-lg" />
+      <div className="flex max-w-sm justify-between pt-1 text-[#606984]">
+        <Reply className="size-[18px]" role="img" aria-label="Reply" />
+        <Repeat2 className="size-[18px]" role="img" aria-label="Boost" />
+        <Star className="size-[18px]" role="img" aria-label="Favourite" />
+        <Bookmark className="size-[18px]" role="img" aria-label="Bookmark" />
+        <MoreHorizontal className="size-[18px]" role="img" aria-label="More" />
+      </div>
+    </article>
+  );
+}
+
+function FacebookPreview({ item, imageUrls }: Props) {
+  const text = body(item.copy_mastodon, item.hashtags, item.link_url);
+  return (
+    <article
+      aria-label="Facebook post preview"
+      className="min-w-0 overflow-hidden rounded-xl border border-border bg-white font-[system-ui] text-[#050505]"
+    >
+      <div className="flex items-center gap-2.5 px-4 pt-3 pb-2">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-navy-800 font-label text-sm font-semibold text-white">
+          DA
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[15px] font-semibold">DrupalAsia</span>
+          <span className="flex items-center gap-1 text-[13px] text-[#65676b]">
+            Just now · <Globe className="size-3" aria-label="Public" />
+          </span>
+        </div>
+        <MoreHorizontal className="size-5 text-[#65676b]" role="img" aria-label="More options" />
+      </div>
+      <p className="px-4 pb-3 text-[15px] leading-[1.35] whitespace-pre-line [overflow-wrap:anywhere]">
+        <Hashtagged text={text} tagClass="font-semibold text-[#0064d1]" />
+      </p>
+      <ImageGrid urls={imageUrls} aspect="aspect-[1200/630]" />
+      <div className="mx-4 flex justify-around border-t border-[#ced0d4] py-1 text-[15px] font-semibold text-[#65676b]">
+        {[
+          [ThumbsUp, "Like"],
+          [MessageCircle, "Comment"],
+          [Share, "Share"],
+        ].map(([Icon, label]) => {
+          const I = Icon as typeof ThumbsUp;
+          return (
+            <span key={label as string} className="flex items-center gap-1.5 px-1.5 py-2">
+              <I className="size-[18px]" aria-hidden />
+              {label as string}
+            </span>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+/** One copy goes to both networks, so the preview shows it on each. */
+function MastodonFacebookPreview(p: Props) {
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[13px] font-bold text-muted-foreground">On Mastodon</span>
+        <MastodonPreview {...p} />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[13px] font-bold text-muted-foreground">On Facebook</span>
+        <FacebookPreview {...p} />
+      </div>
+    </div>
+  );
+}
+
 const PREVIEWS: Record<Platform, { label: string; render: (p: Props) => React.ReactNode }> = {
   linkedin: { label: "LinkedIn", render: (p) => <LinkedInPreview {...p} /> },
   x: { label: "X", render: (p) => <XPreview {...p} /> },
   instagram: { label: "Instagram", render: (p) => <InstagramPreview {...p} /> },
+  mastodon: { label: "Mastodon / Facebook", render: (p) => <MastodonFacebookPreview {...p} /> },
 };
 
 function PreviewColumn({ p, item, imageUrls }: Props & { p: Platform }) {
@@ -273,6 +377,10 @@ function PreviewColumn({ p, item, imageUrls }: Props & { p: Platform }) {
         {p === "x" ? (
           <span className="text-[13px] font-semibold text-muted-foreground">
             {xCharCount(item.copy_x)} / {X_CHAR_LIMIT} characters
+          </span>
+        ) : p === "mastodon" ? (
+          <span className="text-[13px] font-semibold text-muted-foreground">
+            {mastodonCharCount(item.copy_mastodon)} / {MASTODON_CHAR_LIMIT} characters
           </span>
         ) : null}
       </div>

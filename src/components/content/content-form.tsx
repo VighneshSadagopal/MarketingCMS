@@ -19,6 +19,8 @@ import { UTM_MEDIUM, tagLinks } from "@/lib/utm";
 import {
   MAX_IMAGES,
   PLATFORMS,
+  MASTODON_CHAR_LIMIT,
+  mastodonCharCount,
   X_CHAR_LIMIT,
   xCharCount,
   campaignDateRange,
@@ -83,6 +85,7 @@ export function ContentForm({
     linkedin: initial?.copy_linkedin ?? "",
     x: initial?.copy_x ?? "",
     instagram: initial?.copy_instagram ?? "",
+    mastodon: initial?.copy_mastodon ?? "",
   });
   const [hashtags, setHashtags] = useState(initial?.hashtags ?? startCampaignRow?.default_hashtags ?? "");
   const [link, setLink] = useState(initial?.link_url ?? startCampaignRow?.default_link ?? "");
@@ -130,6 +133,23 @@ export function ContentForm({
   const xChars = xCharCount(copy.x);
   const xOver = xChars > X_CHAR_LIMIT;
   const xOn = platforms.includes("x");
+  const mastoChars = mastodonCharCount(copy.mastodon);
+  const mastoOver = mastoChars > MASTODON_CHAR_LIMIT;
+  const mastoOn = platforms.includes("mastodon");
+  const limits = [
+    ...(xOn ? [{ id: "x", label: "X copy", chars: xChars, limit: X_CHAR_LIMIT, over: xOver }] : []),
+    ...(mastoOn
+      ? [
+          {
+            id: "mastodon",
+            label: "Mastodon / Facebook",
+            chars: mastoChars,
+            limit: MASTODON_CHAR_LIMIT,
+            over: mastoOver,
+          },
+        ]
+      : []),
+  ];
   const selected = useMemo(() => PLATFORMS.filter((p) => platforms.includes(p.id)), [platforms]);
 
   function togglePlatform(id: Platform, on: boolean) {
@@ -175,10 +195,14 @@ export function ContentForm({
         linkedin: tag(copy.linkedin, "linkedin"),
         x: tag(copy.x, "x"),
         instagram: tag(copy.instagram, "instagram"),
+        mastodon: tag(copy.mastodon, "mastodon_facebook"),
       },
       xReply: tag(xReply, "x"),
       // The link field is shared by all platforms: tag it for the one platform, or as "social".
-      link: tag(link, platforms.length === 1 ? platforms[0] : "social"),
+      link: tag(
+        link,
+        platforms.length === 1 ? (platforms[0] === "mastodon" ? "mastodon_facebook" : platforms[0]) : "social",
+      ),
     };
     return { ...next, changed };
   }
@@ -203,6 +227,9 @@ export function ContentForm({
       if (!copy[p.id].trim()) return toast.error(`Write the ${p.label} copy.`);
     }
     if (!isBlog && xOn && xOver) return toast.error(`X copy is over ${X_CHAR_LIMIT} characters.`);
+    if (!isBlog && mastoOn && mastoOver) {
+      return toast.error(`Mastodon / Facebook copy is over ${MASTODON_CHAR_LIMIT} characters.`);
+    }
     if (graphicStatus === "requested" && designerId === NONE) return toast.error("Pick a designer for the graphic.");
     if (!isBlog && campaign && date) {
       if ((campaign.start_date && date < campaign.start_date) || (campaign.end_date && date > campaign.end_date)) {
@@ -249,6 +276,7 @@ export function ContentForm({
         copy_x: !isBlog && platforms.includes("x") ? out.copy.x.trim() : null,
         copy_x_reply: !isBlog && platforms.includes("x") ? out.xReply.trim() || null : null,
         copy_instagram: !isBlog && platforms.includes("instagram") ? out.copy.instagram.trim() : null,
+        copy_mastodon: !isBlog && mastoOn ? out.copy.mastodon.trim() : null,
         hashtags: isBlog ? null : hashtags.trim() || null,
         body: isBlog ? body.trim() || null : null,
         keywords: isBlog ? keywords.trim() || null : null,
@@ -482,16 +510,34 @@ export function ContentForm({
                         >
                           {xChars} / {X_CHAR_LIMIT} characters
                         </span>
+                      ) : p.id === "mastodon" ? (
+                        <span
+                          aria-live="polite"
+                          className={
+                            mastoOver ? "text-sm font-bold text-navy-800" : "text-sm font-medium text-muted-foreground"
+                          }
+                        >
+                          {mastoChars} / {MASTODON_CHAR_LIMIT} characters
+                        </span>
                       ) : null}
                     </div>
                     <Textarea
                       id={`copy-${p.id}`}
                       rows={4}
-                      aria-invalid={p.id === "x" && xOver ? true : undefined}
-                      placeholder={`Write the ${p.label} post`}
+                      aria-invalid={(p.id === "x" && xOver) || (p.id === "mastodon" && mastoOver) ? true : undefined}
+                      aria-describedby={p.id === "mastodon" ? "copy-mastodon-hint" : undefined}
+                      placeholder={
+                        p.id === "mastodon" ? "One post for both Mastodon and Facebook" : `Write the ${p.label} post`
+                      }
                       value={copy[p.id]}
                       onChange={(e) => setCopy((c) => ({ ...c, [p.id]: e.target.value }))}
                     />
+                    {p.id === "mastodon" ? (
+                      <span id="copy-mastodon-hint" className="text-[13px] text-muted-foreground">
+                        Posted as-is on both Mastodon and Facebook. Up to {MASTODON_CHAR_LIMIT} characters
+                        (Mastodon&apos;s limit); each link counts as 23.
+                      </span>
+                    ) : null}
                     {p.id === "x" ? (
                       <div className="mt-2 flex flex-col gap-2 border-l-[3px] border-[#cfd9de] pl-4">
                         <div className="flex items-baseline justify-between gap-2">
@@ -821,36 +867,38 @@ export function ContentForm({
         ) : (
           <Card aria-labelledby="xlimit-h">
             <h2 id="xlimit-h" className="text-xl font-extrabold">
-              X character limit
+              Character limits
             </h2>
-            {xOn ? (
-              <div className="flex flex-col gap-2">
-                <div className="flex justify-between gap-2 text-sm">
-                  <span className="font-bold">X copy</span>
-                  <span className="font-semibold">
-                    {xChars} / {X_CHAR_LIMIT} characters
-                  </span>
+            {limits.length ? (
+              limits.map((l) => (
+                <div key={l.id} className="flex flex-col gap-2">
+                  <div className="flex justify-between gap-2 text-sm">
+                    <span className="font-bold">{l.label}</span>
+                    <span className="font-semibold">
+                      {l.chars} / {l.limit} characters
+                    </span>
+                  </div>
+                  <div aria-hidden className="h-2 overflow-hidden rounded-full bg-ice-100">
+                    <div
+                      className={l.over ? "h-full rounded-full bg-orange-500" : "h-full rounded-full bg-blue-600"}
+                      style={{ width: `${Math.min(100, Math.round((l.chars / l.limit) * 100))}%` }}
+                    />
+                  </div>
+                  {l.over ? (
+                    <span className="flex items-center gap-1.5 text-[13px] font-bold">
+                      <AlertTriangle className="size-4 text-orange-500" strokeWidth={2.5} aria-hidden />
+                      Over by {l.chars - l.limit} characters
+                    </span>
+                  ) : null}
+                  <p className="text-[13px] text-muted-foreground">
+                    {l.id === "x"
+                      ? "Links in the copy, the Link field and hashtags don’t count."
+                      : "Each link counts as 23. The Link field and hashtags don’t count, so leave room for them."}
+                  </p>
                 </div>
-                <div aria-hidden className="h-2 overflow-hidden rounded-full bg-ice-100">
-                  <div
-                    className={xOver ? "h-full rounded-full bg-orange-500" : "h-full rounded-full bg-blue-600"}
-                    style={{
-                      width: `${Math.min(100, Math.round((xChars / X_CHAR_LIMIT) * 100))}%`,
-                    }}
-                  />
-                </div>
-                {xOver ? (
-                  <span className="flex items-center gap-1.5 text-[13px] font-bold">
-                    <AlertTriangle className="size-4 text-orange-500" strokeWidth={2.5} aria-hidden />
-                    Over by {xChars - X_CHAR_LIMIT} characters
-                  </span>
-                ) : null}
-                <p className="text-[13px] text-muted-foreground">
-                  Links in the copy, the Link field and hashtags don&apos;t count.
-                </p>
-              </div>
+              ))
             ) : (
-              <p className="text-sm text-muted-foreground">Select X to check the character limit.</p>
+              <p className="text-sm text-muted-foreground">Select X or Mastodon / Facebook to check their limits.</p>
             )}
           </Card>
         )}
