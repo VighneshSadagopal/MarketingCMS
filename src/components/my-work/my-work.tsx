@@ -70,7 +70,7 @@ function TaskRow({ item, campaign, note }: { item: Content; campaign?: Campaign;
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <span className="flex items-center gap-2 font-bold">
-            {item.kind === "blog" ? <Badge>Blog</Badge> : null}
+            {item.kind === "blog" ? <Badge>Blog</Badge> : item.kind === "email" ? <Badge>Email</Badge> : null}
             {item.title}
           </span>
           <Badge variant="outline">

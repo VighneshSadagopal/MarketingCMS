@@ -7,10 +7,9 @@ import { createClient as createTokenClient } from "@supabase/supabase-js";
 
 import { SHARED_CACHE, type SharedTag } from "@/lib/shared-cache";
 import { createClient } from "@/lib/supabase/server";
-import { APP_PAGES, TEAM_ROLES, canOpenPage } from "@/lib/types";
+import { APP_PAGES, TEAM_ROLES, canOpenPage, isEmailManager, pageDefault } from "@/lib/types";
 import type {
   AppPage,
-  BroadcastEmail,
   Campaign,
   CommentCounts,
   Content,
@@ -36,7 +35,12 @@ const accessToken = cache(async (): Promise<string | null> => {
  * (row level security still applies), and the token is kept out of the cache key.
  * Edits call refreshShared() so changes show straight away; the time limit is a safety net.
  */
-async function sharedQuery<T>(tag: SharedTag, run: (db: ReturnType<typeof createTokenClient>) => Promise<T>) {
+async function sharedQuery<T>(
+  tag: SharedTag,
+  run: (db: ReturnType<typeof createTokenClient>) => Promise<T>,
+  /** For data whose rows depend on what the person may see: people with the same scope share one entry. */
+  scope = "all",
+) {
   const token = await accessToken();
   if (!token) redirect("/login");
   const cached = unstable_cache(
@@ -47,7 +51,7 @@ async function sharedQuery<T>(tag: SharedTag, run: (db: ReturnType<typeof create
           auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
         }),
       ),
-    ["shared", tag],
+    ["shared", tag, scope],
     { tags: [tag], revalidate: SHARED_CACHE[tag] },
   );
   return cached();
@@ -97,7 +101,7 @@ export const getPageAccess = cache((): Promise<PageAccess> =>
     const { data, error } = await db.from("page_access").select("team_role, page, allowed");
     if (error) throw new Error(error.message);
     const access = Object.fromEntries(
-      TEAM_ROLES.map((r) => [r.id, Object.fromEntries(APP_PAGES.map((p) => [p.id, p.open]))]),
+      TEAM_ROLES.map((r) => [r.id, Object.fromEntries(APP_PAGES.map((p) => [p.id, pageDefault(r.id, p)]))]),
     ) as PageAccess;
     for (const row of (data ?? []) as { team_role: string; page: string; allowed: boolean }[]) {
       const role = access[row.team_role as keyof PageAccess];
@@ -114,7 +118,7 @@ export async function requirePage(page: AppPage): Promise<Profile> {
   return me;
 }
 
-/** Every post, or every blog, for the board and the Blogs page. */
+/** Every post, blog or email (by kind), for the boards and the Blogs and Emails pages. */
 export async function getAllContent(kind: ContentKind = "post"): Promise<Content[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.from("content").select("*").eq("kind", kind).order("position");
@@ -128,13 +132,17 @@ export async function getContent(id: string): Promise<Content | null> {
   return (data as Content | null) ?? null;
 }
 
-export async function getContentBetween(fromIso: string, toIso: string): Promise<Content[]> {
+export async function getContentBetween(
+  fromIso: string,
+  toIso: string,
+  kind: ContentKind = "post",
+): Promise<Content[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("content")
     .select("*")
-    // The social calendar shows posts only; blogs aren't mixed in.
-    .eq("kind", "post")
+    // The calendar shows one kind at a time: posts, or emails. Blogs aren't on it.
+    .eq("kind", kind)
     .gte("publish_at", fromIso)
     .lt("publish_at", toIso)
     .order("publish_at");
@@ -194,22 +202,29 @@ export async function getComments(contentId: string): Promise<ContentComment[]> 
 }
 
 /** Comment and open change-request counts for every card, keyed by content id. */
-export const getCommentCounts = cache((): Promise<Record<string, CommentCounts>> =>
-  sharedQuery("comment-counts", async (db) => {
-    const { data, error } = await db
-      .from("content_comments")
-      .select("content_id, kind, resolved")
-      .in("kind", ["comment", "change_request"]);
-    if (error) throw new Error(error.message);
-    const counts: Record<string, CommentCounts> = {};
-    for (const r of (data ?? []) as Pick<ContentComment, "content_id" | "kind" | "resolved">[]) {
-      const c = (counts[r.content_id] ??= { comments: 0, openRequests: 0 });
-      c.comments += 1;
-      if (r.kind === "change_request" && !r.resolved) c.openRequests += 1;
-    }
-    return counts;
-  }),
-);
+export const getCommentCounts = cache(async (): Promise<Record<string, CommentCounts>> => {
+  // Comments follow their post, blog or email, so people who see different kinds get different counts.
+  const [me, access] = await Promise.all([getCurrentProfile(), getPageAccess()]);
+  const scope = `${isEmailManager(me) ? "no-posts" : "posts"}:${canOpenPage(me, "emails", access) ? "emails" : "no-emails"}`;
+  return sharedQuery(
+    "comment-counts",
+    async (db) => {
+      const { data, error } = await db
+        .from("content_comments")
+        .select("content_id, kind, resolved")
+        .in("kind", ["comment", "change_request"]);
+      if (error) throw new Error(error.message);
+      const counts: Record<string, CommentCounts> = {};
+      for (const r of (data ?? []) as Pick<ContentComment, "content_id" | "kind" | "resolved">[]) {
+        const c = (counts[r.content_id] ??= { comments: 0, openRequests: 0 });
+        c.comments += 1;
+        if (r.kind === "change_request" && !r.resolved) c.openRequests += 1;
+      }
+      return counts;
+    },
+    scope,
+  );
+});
 
 /** Everyone on the allowlist, for the owner's Team access page. */
 export async function getTeamMembers(): Promise<TeamMember[]> {
@@ -253,20 +268,8 @@ export async function getWorkFor(
   };
 }
 
-/** Broadcast emails, soonest target date first (no date last). People without access get none (database rule). */
-export async function getBroadcastEmails(): Promise<BroadcastEmail[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("broadcast_emails")
-    .select("id, title, subject, preheader, html, status, send_at, created_by, created_at, updated_at")
-    .order("send_at", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data as BroadcastEmail[] | null) ?? [];
-}
-
-export async function getBroadcastEmail(id: string): Promise<BroadcastEmail | null> {
-  const supabase = await createClient();
-  const { data } = await supabase.from("broadcast_emails").select("*").eq("id", id).maybeSingle();
-  return (data as BroadcastEmail | null) ?? null;
+/** Team members who can open a page: for emails, the only people who can be an email's assignee or reviewer. */
+export async function getTeamWith(page: AppPage): Promise<Profile[]> {
+  const [team, access] = await Promise.all([getTeam(), getPageAccess()]);
+  return team.filter((p) => canOpenPage(p, page, access));
 }

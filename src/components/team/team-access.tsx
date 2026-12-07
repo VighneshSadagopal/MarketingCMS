@@ -20,6 +20,8 @@ const ROLE_HINT: Record<TeamRole, string> = {
   content_manager: "Creates posts and ideas, and can request graphics from designers.",
   content_approver: "Everything a content manager can do, plus moving cards into Ready for schedule and Done / Posted.",
   designer: "Works on graphics they're asked for. Can't create posts or ideas.",
+  email_manager:
+    "Works on broadcast emails only: My work, the email board and calendar, and Emails. No posts or blogs.",
 };
 
 const added = new Intl.DateTimeFormat("en-GB", {

@@ -31,6 +31,8 @@ import { createClient } from "@/lib/supabase/client";
 import {
   campaignDateRange,
   canCreateContent,
+  contentPath,
+  doneLabel,
   PLATFORMS,
   platformLabel,
   statusMeta,
@@ -125,15 +127,26 @@ export function CalendarView({
   posts,
   campaigns,
   me,
+  variant = "posts",
+  canSwitch = false,
 }: {
   year: number;
   month: number;
   initialSelected?: string;
   ideas: PostIdea[];
+  /** Posts, or emails in the email calendar. */
   posts: Content[];
   campaigns: Campaign[];
   me: Profile;
+  /** The social calendar (posts and ideas) or the email calendar. */
+  variant?: "posts" | "emails";
+  /** Show the Posts | Emails switch (people who can open both). */
+  canSwitch?: boolean;
 }) {
+  const isEmails = variant === "emails";
+  // Keeps the email calendar when moving between months.
+  const viewQs = isEmails ? "&view=emails" : "";
+  const noun = isEmails ? "email" : "post";
   const router = useRouter();
   const todayIso = toIsoDate(new Date());
   const firstIso = toIsoDate(new Date(year, month, 1));
@@ -288,7 +301,11 @@ export function CalendarView({
     const old = new Date(post.publish_at);
     if (toIsoDate(old) === newDate) return;
     if (post.status === "done") {
-      toast.error("This post is already posted, so its date can't change.");
+      toast.error(
+        isEmails
+          ? "This email is already sent, so its date can't change."
+          : "This post is already posted, so its date can't change.",
+      );
       return;
     }
     const campaign = post.campaign_id ? campaignById.get(post.campaign_id) : undefined;
@@ -352,23 +369,49 @@ export function CalendarView({
           <span className="font-label text-[13px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
             DrupalAsia Connect India 2027
           </span>
-          <h1 className="text-[28px] leading-tight font-extrabold tracking-[-0.01em]">Social media calendar</h1>
+          <h1 className="text-[28px] leading-tight font-extrabold tracking-[-0.01em]">
+            {isEmails ? "Email calendar" : "Social media calendar"}
+          </h1>
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <CopyPublicLink month={monthParam(year, month)} />
+          {canSwitch ? (
+            <nav aria-label="Calendar" className="flex rounded-md border border-input bg-white p-1">
+              {(
+                [
+                  ["posts", "Posts", ""],
+                  ["emails", "Emails", "&view=emails"],
+                ] as const
+              ).map(([id, label, qs]) => (
+                <Link
+                  key={id}
+                  href={`/calendar?month=${monthParam(year, month)}${qs}`}
+                  aria-current={variant === id ? "page" : undefined}
+                  className={cn(
+                    "rounded-sm px-4 py-1.5 text-sm font-bold no-underline",
+                    variant === id ? "bg-navy-800 text-white" : "text-navy-800 hover:bg-ice-100",
+                  )}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+          {isEmails ? null : <CopyPublicLink month={monthParam(year, month)} />}
           <div className="flex items-center gap-4 text-[13px] font-semibold text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span aria-hidden className="size-3.5 rounded-sm bg-navy-800" />
-              Planned post
+              Planned {noun}
             </span>
-            <span className="flex items-center gap-1.5">
-              <span aria-hidden className="size-3.5 rounded-sm border-[1.5px] border-dashed border-input bg-white" />
-              Idea
-            </span>
+            {isEmails ? null : (
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-3.5 rounded-sm border-[1.5px] border-dashed border-input bg-white" />
+                Idea
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="icon" asChild>
-              <Link href={`/calendar?month=${monthParam(year, month - 1)}`} aria-label="Previous month">
+              <Link href={`/calendar?month=${monthParam(year, month - 1)}${viewQs}`} aria-label="Previous month">
                 <ChevronLeft strokeWidth={2.5} />
               </Link>
             </Button>
@@ -376,12 +419,12 @@ export function CalendarView({
               {monthLabel}
             </h2>
             <Button variant="outline" size="icon" asChild>
-              <Link href={`/calendar?month=${monthParam(year, month + 1)}`} aria-label="Next month">
+              <Link href={`/calendar?month=${monthParam(year, month + 1)}${viewQs}`} aria-label="Next month">
                 <ChevronRight strokeWidth={2.5} />
               </Link>
             </Button>
             <Button variant="outline" asChild>
-              <Link href={`/calendar?date=${todayIso}`}>Today</Link>
+              <Link href={`/calendar?date=${todayIso}${viewQs}`}>Today</Link>
             </Button>
           </div>
         </div>
@@ -522,20 +565,24 @@ export function CalendarView({
 
           {selPosts.length ? (
             <div className="flex flex-col gap-2">
-              <h3 className="text-[15px] font-extrabold">Planned posts</h3>
+              <h3 className="text-[15px] font-extrabold">Planned {noun}s</h3>
               <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
                 <GripVertical aria-hidden className="size-3.5" />
-                Drag a post to another day, or pick a new date below. Its time stays the same.
+                Drag {isEmails ? "an email" : "a post"} to another day, or pick a new date below. Its time stays the
+                same.
               </p>
               {selPosts.map((p) => (
                 <div key={p.id} className="flex flex-col gap-2">
                   <Link
-                    href={`/content/${p.id}`}
+                    href={contentPath(p)}
                     className="flex flex-col gap-1 rounded-md bg-navy-800 p-3 text-white no-underline"
                   >
                     <span className="text-sm font-bold">{p.title}</span>
                     <span className="text-[13px] text-ice-100/70">
-                      {statusMeta(p.status).label} · {p.platforms.map(platformLabel).join(", ")}
+                      {p.status === "done" ? doneLabel(p.kind) : statusMeta(p.status).label} ·{" "}
+                      {isEmails
+                        ? (p.email_subject ?? "No subject line yet")
+                        : p.platforms.map(platformLabel).join(", ")}
                       {p.campaign_id && campaignById.get(p.campaign_id)
                         ? ` · ${campaignById.get(p.campaign_id)!.name}`
                         : ""}
@@ -575,138 +622,157 @@ export function CalendarView({
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-2">
-            <h3 className="text-[15px] font-extrabold">
-              Ideas <span className="font-semibold text-muted-foreground">({selIdeas.length})</span>
-            </h3>
-            {selIdeas.length ? (
-              <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                <GripVertical aria-hidden className="size-3.5" />
-                Drag an idea to another day, or pick a new date below.
-              </p>
-            ) : null}
-            {selIdeas.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No ideas for this date yet.</p>
-            ) : null}
-            {selIdeas.map((i) => (
-              <div key={i.id} className="flex flex-col gap-2 rounded-md border-[1.5px] border-dashed border-input p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="flex flex-col gap-1.5">
-                    <span className="text-sm leading-snug font-bold">{i.text}</span>
-                    {i.campaign_id && campaignById.get(i.campaign_id) ? (
-                      <CampaignTag campaign={campaignById.get(i.campaign_id)!} className="self-start" />
-                    ) : null}
-                  </span>
-                  {i.created_by === me.id || me.role === "owner" ? (
-                    <button
-                      type="button"
-                      onClick={() => removeIdea(i)}
-                      disabled={pending}
-                      aria-label={`Remove idea: ${i.text}${i.content_id ? " (its card stays on the board)" : ""}`}
-                      title={i.content_id ? "Remove idea (the card stays on the board)" : "Remove idea"}
-                      className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-ice-100"
-                    >
-                      <XIcon className="size-4" strokeWidth={2.5} />
-                    </button>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-muted-foreground">
-                    {i.platforms.length ? i.platforms.map(platformLabel).join(", ") : "No platform yet"}
-                  </span>
-                  {i.content_id ? (
-                    <Link href={`/content/${i.content_id}`} className="text-[13px] font-bold text-blue-600">
-                      {statusMeta(postsById.get(i.content_id)?.status ?? "todo").label} · Open card
-                    </Link>
-                  ) : null}
-                </div>
-                <form
-                  className="flex items-center gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    moveIdea(i, moveDates[i.id] ?? "");
-                  }}
-                >
-                  <Label htmlFor={`move-${i.id}`} className="sr-only">
-                    Move this idea to
-                  </Label>
-                  <Input
-                    id={`move-${i.id}`}
-                    type="date"
-                    className="h-9 min-w-0 flex-1"
-                    value={moveDates[i.id] ?? i.idea_date}
-                    onChange={(e) => setMoveDates((m) => ({ ...m, [i.id]: e.target.value }))}
-                  />
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    size="sm"
-                    disabled={pending || !moveDates[i.id] || moveDates[i.id] === i.idea_date}
+          {isEmails ? (
+            <div className="flex flex-col gap-3 border-t border-border pt-5">
+              {selPosts.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No emails planned for this date.</p>
+              ) : null}
+              <Button asChild>
+                <Link href={`/emails/new?date=${selected}`}>
+                  <Plus strokeWidth={2.5} />
+                  New email for this date
+                </Link>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2">
+                <h3 className="text-[15px] font-extrabold">
+                  Ideas <span className="font-semibold text-muted-foreground">({selIdeas.length})</span>
+                </h3>
+                {selIdeas.length ? (
+                  <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                    <GripVertical aria-hidden className="size-3.5" />
+                    Drag an idea to another day, or pick a new date below.
+                  </p>
+                ) : null}
+                {selIdeas.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No ideas for this date yet.</p>
+                ) : null}
+                {selIdeas.map((i) => (
+                  <div
+                    key={i.id}
+                    className="flex flex-col gap-2 rounded-md border-[1.5px] border-dashed border-input p-3"
                   >
-                    <CalendarClock strokeWidth={2.5} />
-                    Move
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="flex flex-col gap-1.5">
+                        <span className="text-sm leading-snug font-bold">{i.text}</span>
+                        {i.campaign_id && campaignById.get(i.campaign_id) ? (
+                          <CampaignTag campaign={campaignById.get(i.campaign_id)!} className="self-start" />
+                        ) : null}
+                      </span>
+                      {i.created_by === me.id || me.role === "owner" ? (
+                        <button
+                          type="button"
+                          onClick={() => removeIdea(i)}
+                          disabled={pending}
+                          aria-label={`Remove idea: ${i.text}${i.content_id ? " (its card stays on the board)" : ""}`}
+                          title={i.content_id ? "Remove idea (the card stays on the board)" : "Remove idea"}
+                          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-ice-100"
+                        >
+                          <XIcon className="size-4" strokeWidth={2.5} />
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[13px] font-semibold text-muted-foreground">
+                        {i.platforms.length ? i.platforms.map(platformLabel).join(", ") : "No platform yet"}
+                      </span>
+                      {i.content_id ? (
+                        <Link href={`/content/${i.content_id}`} className="text-[13px] font-bold text-blue-600">
+                          {statusMeta(postsById.get(i.content_id)?.status ?? "todo").label} · Open card
+                        </Link>
+                      ) : null}
+                    </div>
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        moveIdea(i, moveDates[i.id] ?? "");
+                      }}
+                    >
+                      <Label htmlFor={`move-${i.id}`} className="sr-only">
+                        Move this idea to
+                      </Label>
+                      <Input
+                        id={`move-${i.id}`}
+                        type="date"
+                        className="h-9 min-w-0 flex-1"
+                        value={moveDates[i.id] ?? i.idea_date}
+                        onChange={(e) => setMoveDates((m) => ({ ...m, [i.id]: e.target.value }))}
+                      />
+                      <Button
+                        type="submit"
+                        variant="outline"
+                        size="sm"
+                        disabled={pending || !moveDates[i.id] || moveDates[i.id] === i.idea_date}
+                      >
+                        <CalendarClock strokeWidth={2.5} />
+                        Move
+                      </Button>
+                    </form>
+                  </div>
+                ))}
+              </div>
+
+              {!canCreateContent(me) ? (
+                <p className="border-t border-border pt-5 text-sm text-muted-foreground">
+                  Designers can&apos;t add post ideas. Ask a content manager to add one.
+                </p>
+              ) : (
+                <form onSubmit={addIdea} className="flex flex-col gap-3 border-t border-border pt-5">
+                  <Label htmlFor="idea" className="text-[15px] font-extrabold">
+                    Add an idea for this date
+                  </Label>
+                  <Textarea
+                    id="idea"
+                    rows={3}
+                    maxLength={500}
+                    className="min-h-20"
+                    placeholder="For example: a carousel introducing the workshop speakers"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
+                  <ToggleGroup
+                    type="multiple"
+                    value={draftPlatforms}
+                    onValueChange={(v) => setDraftPlatforms(v as Platform[])}
+                    aria-label="Platforms for this idea"
+                  >
+                    {PLATFORMS.map((p) => (
+                      <ToggleGroupItem key={p.id} value={p.id}>
+                        {p.label}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                  {campaigns.length ? (
+                    <div className="flex flex-col gap-2">
+                      <Label id="idea-campaign-label">Campaign</Label>
+                      <Select value={draftCampaign} onValueChange={setDraftCampaign}>
+                        <SelectTrigger aria-labelledby="idea-campaign-label">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NO_CAMPAIGN}>No campaign</SelectItem>
+                          {campaigns.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              <span className="flex items-center gap-2">
+                                <span aria-hidden className="size-2.5 rounded-full" style={{ background: c.color }} />
+                                {c.name}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
+                  <Button type="submit" disabled={pending || !draft.trim()}>
+                    <Plus strokeWidth={2.5} />
+                    Add idea
                   </Button>
                 </form>
-              </div>
-            ))}
-          </div>
-
-          {!canCreateContent(me) ? (
-            <p className="border-t border-border pt-5 text-sm text-muted-foreground">
-              Designers can&apos;t add post ideas. Ask a content manager to add one.
-            </p>
-          ) : (
-            <form onSubmit={addIdea} className="flex flex-col gap-3 border-t border-border pt-5">
-              <Label htmlFor="idea" className="text-[15px] font-extrabold">
-                Add an idea for this date
-              </Label>
-              <Textarea
-                id="idea"
-                rows={3}
-                maxLength={500}
-                className="min-h-20"
-                placeholder="For example: a carousel introducing the workshop speakers"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-              />
-              <ToggleGroup
-                type="multiple"
-                value={draftPlatforms}
-                onValueChange={(v) => setDraftPlatforms(v as Platform[])}
-                aria-label="Platforms for this idea"
-              >
-                {PLATFORMS.map((p) => (
-                  <ToggleGroupItem key={p.id} value={p.id}>
-                    {p.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              {campaigns.length ? (
-                <div className="flex flex-col gap-2">
-                  <Label id="idea-campaign-label">Campaign</Label>
-                  <Select value={draftCampaign} onValueChange={setDraftCampaign}>
-                    <SelectTrigger aria-labelledby="idea-campaign-label">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NO_CAMPAIGN}>No campaign</SelectItem>
-                      {campaigns.map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          <span className="flex items-center gap-2">
-                            <span aria-hidden className="size-2.5 rounded-full" style={{ background: c.color }} />
-                            {c.name}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : null}
-              <Button type="submit" disabled={pending || !draft.trim()}>
-                <Plus strokeWidth={2.5} />
-                Add idea
-              </Button>
-            </form>
+              )}
+            </>
           )}
         </Card>
       </div>

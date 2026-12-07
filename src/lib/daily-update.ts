@@ -2,7 +2,7 @@ import "server-only";
 
 import { REVIEW_LEAD_HOURS, SCHEDULE_LEAD_HOURS } from "@/lib/deadlines";
 import { createClient } from "@/lib/supabase/server";
-import { platformLabel, statusMeta, type Content, type ContentStatus } from "@/lib/types";
+import { contentPath, platformLabel, statusMeta, type Content, type ContentStatus } from "@/lib/types";
 
 const TZ = "Asia/Kolkata";
 const HOUR = 60 * 60 * 1000;
@@ -144,8 +144,8 @@ export async function buildDailyUpdate(dayIso: string, baseUrl: string): Promise
   const rows = (content.data ?? []) as Row[];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const link = (r: Row): Part => ({
-    href: `${baseUrl}${r.kind === "blog" ? "/blogs/" : "/content/"}${r.id}`,
-    text: r.kind === "blog" ? `${r.title} (blog)` : r.title,
+    href: `${baseUrl}${contentPath(r)}`,
+    text: r.kind === "blog" ? `${r.title} (blog)` : r.kind === "email" ? `${r.title} (email)` : r.title,
   });
 
   // Per person, per category.

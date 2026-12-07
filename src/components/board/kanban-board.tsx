@@ -34,6 +34,7 @@ import {
   canApprove,
   canCreateContent,
   contentPath,
+  doneLabel,
   waitingOnId,
   type ContentKind,
 } from "@/lib/types";
@@ -88,7 +89,10 @@ export function KanbanBoard({
     return true;
   });
 
-  const mayApprove = canApprove(me);
+  const mayApprove = canApprove(me, kind);
+  // Anyone on the email board can add emails (it needs Broadcast emails access, checked by the page).
+  const mayCreate = kind === "email" || canCreateContent(me);
+  const noun = kind === "blog" ? "blogs" : kind === "email" ? "emails" : "content";
 
   function onDragStart(e: DragStartEvent) {
     setActiveId(String(e.active.id));
@@ -102,7 +106,11 @@ export function KanbanBoard({
     if (!item || !target || item.status === target) return;
 
     if (!mayApprove && OWNER_ONLY_STATUSES.includes(target)) {
-      toast.error("Only the owner or a content approver can move content to that column.");
+      toast.error(
+        kind === "email"
+          ? "Only the owner, a content approver or an email manager can move emails to that column."
+          : "Only the owner or a content approver can move content to that column.",
+      );
       return;
     }
 
@@ -131,10 +139,10 @@ export function KanbanBoard({
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex h-11 items-center gap-2 rounded-sm border border-input bg-white px-3">
           <Search className="size-4 text-blue-600" strokeWidth={2.5} aria-hidden />
-          <span className="sr-only">{kind === "blog" ? "Search blogs" : "Search content"}</span>
+          <span className="sr-only">Search {noun}</span>
           <Input
             type="search"
-            placeholder={kind === "blog" ? "Search blogs" : "Search content"}
+            placeholder={`Search ${noun}`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-9 w-52 border-0 px-0"
@@ -211,11 +219,12 @@ export function KanbanBoard({
               <Column
                 key={s.id}
                 status={s.id}
-                label={s.label}
+                label={s.id === "done" ? doneLabel(kind) : s.label}
                 dot={s.dot}
                 locked={!mayApprove && OWNER_ONLY_STATUSES.includes(s.id)}
-                canCreate={canCreateContent(me)}
-                newHref={kind === "blog" ? "/blogs/new" : "/content/new"}
+                canCreate={mayCreate}
+                newHref={kind === "blog" ? "/blogs/new" : kind === "email" ? "/emails/new" : "/content/new"}
+                lockedNote={kind === "email" ? "Owner, approver or email manager moves cards here" : undefined}
                 items={visible.filter((c) => c.status === s.id).sort((a, b) => a.position - b.position)}
                 teamById={teamById}
                 campaignById={campaignById}
@@ -245,6 +254,7 @@ function Column({
   label,
   dot,
   locked,
+  lockedNote = "Owner or approver moves cards here",
   canCreate,
   newHref,
   items,
@@ -257,6 +267,7 @@ function Column({
   label: string;
   dot: string;
   locked: boolean;
+  lockedNote?: string;
   canCreate: boolean;
   newHref: string;
   items: Content[];
@@ -291,16 +302,20 @@ function Column({
         {status === "todo" && canCreate ? (
           <Link
             href={newHref}
-            aria-label={newHref === "/blogs/new" ? "Add a blog to Todo" : "Add content to Todo"}
+            aria-label={
+              newHref === "/blogs/new"
+                ? "Add a blog to Todo"
+                : newHref === "/emails/new"
+                  ? "Add an email to Todo"
+                  : "Add content to Todo"
+            }
             className="flex size-9 items-center justify-center rounded-md text-blue-600 hover:bg-white"
           >
             <Plus className="size-[18px]" strokeWidth={2.5} />
           </Link>
         ) : null}
       </div>
-      {locked ? (
-        <p className="px-1 text-xs font-semibold text-muted-foreground">Owner or approver moves cards here</p>
-      ) : null}
+      {locked ? <p className="px-1 text-xs font-semibold text-muted-foreground">{lockedNote}</p> : null}
       {items.map((c) => (
         <ContentCard
           key={c.id}

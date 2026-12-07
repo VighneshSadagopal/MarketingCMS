@@ -5,7 +5,7 @@ import { MainNav } from "@/components/main-nav";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { UserMenu } from "@/components/user-menu";
 import { Button } from "@/components/ui/button";
-import { canCreateContent, type AppPage, type Profile } from "@/lib/types";
+import { canCreateContent, isEmailManager, type AppPage, type Profile } from "@/lib/types";
 
 export function AppHeader({ profile, pages }: { profile: Profile; pages: AppPage[] }) {
   return (
@@ -27,6 +27,13 @@ export function AppHeader({ profile, pages }: { profile: Profile; pages: AppPage
             <Link href="/content/new" aria-label="New content">
               <Plus strokeWidth={2.5} />
               <span className="max-sm:sr-only">New content</span>
+            </Link>
+          </Button>
+        ) : isEmailManager(profile) ? (
+          <Button asChild className="max-sm:size-11 max-sm:px-0">
+            <Link href="/emails/new" aria-label="New email">
+              <Plus strokeWidth={2.5} />
+              <span className="max-sm:sr-only">New email</span>
             </Link>
           </Button>
         ) : null}

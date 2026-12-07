@@ -1,5 +1,6 @@
 import { CalendarView } from "@/components/calendar/calendar-view";
-import { getCampaigns, getContentBetween, getCurrentProfile, getIdeasBetween } from "@/lib/data";
+import { getCampaigns, getContentBetween, getCurrentProfile, getIdeasBetween, getPageAccess } from "@/lib/data";
+import { canOpenPage, isEmailManager } from "@/lib/types";
 import { toIsoDate } from "@/lib/utils";
 
 export const metadata = { title: "Calendar · DrupalAsia Marketing CMS" };
@@ -18,9 +19,13 @@ function parseMonth(value: string | undefined) {
 export default async function CalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; date?: string }>;
+  searchParams: Promise<{ month?: string; date?: string; view?: string }>;
 }) {
-  const sp = await searchParams;
+  const [sp, me, access] = await Promise.all([searchParams, getCurrentProfile(), getPageAccess()]);
+  // Email managers only have the email calendar; others switch to it if they can open Broadcast emails.
+  const emailsOk = canOpenPage(me, "emails", access);
+  const postsOk = !isEmailManager(me);
+  const variant = (sp.view === "emails" && emailsOk) || !postsOk ? "emails" : "posts";
   const { y, m } = parseMonth(sp.month);
 
   // Weeks start on Monday; show every week that touches the month.
@@ -31,20 +36,24 @@ export default async function CalendarPage({
   const gridStart = new Date(y, m, 1 - offset);
   const gridEnd = new Date(y, m, 1 - offset + totalCells); // exclusive
 
-  const [me, ideas, posts, campaigns] = await Promise.all([
-    getCurrentProfile(),
-    getIdeasBetween(toIsoDate(gridStart), toIsoDate(new Date(gridEnd.getTime() - 86400000))),
+  const [ideas, posts, campaigns] = await Promise.all([
+    variant === "emails"
+      ? []
+      : getIdeasBetween(toIsoDate(gridStart), toIsoDate(new Date(gridEnd.getTime() - 86400000))),
     // Pad by a day on each side so timezone edges are covered; the client buckets by local date.
     getContentBetween(
       new Date(gridStart.getTime() - 86400000).toISOString(),
-      new Date(gridEnd.getTime() + 86400000).toISOString()
+      new Date(gridEnd.getTime() + 86400000).toISOString(),
+      variant === "emails" ? "email" : "post",
     ),
-    getCampaigns(),
+    variant === "emails" ? [] : getCampaigns(),
   ]);
 
   return (
     <CalendarView
-      key={`${y}-${m}-${sp.date ?? ""}`}
+      key={`${variant}-${y}-${m}-${sp.date ?? ""}`}
+      variant={variant}
+      canSwitch={emailsOk && postsOk}
       year={y}
       month={m}
       initialSelected={sp.date}

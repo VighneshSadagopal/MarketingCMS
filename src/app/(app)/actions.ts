@@ -39,7 +39,9 @@ export async function updateContentStatus(id: string, status: string, position?:
   revalidatePath("/board");
   revalidatePath(`/content/${id}`);
   revalidatePath(`/blogs/${id}`);
+  revalidatePath(`/emails/${id}`);
   revalidatePath("/blogs");
+  revalidatePath("/emails");
   revalidatePath("/calendar");
   return { ok: true };
 }
@@ -55,6 +57,7 @@ export async function deleteContent(id: string): Promise<Result> {
   revalidatePath("/");
   revalidatePath("/board");
   revalidatePath("/blogs");
+  revalidatePath("/emails");
   revalidatePath("/calendar");
   return { ok: true };
 }

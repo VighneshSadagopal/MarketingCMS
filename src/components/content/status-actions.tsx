@@ -14,7 +14,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { friendlyDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/client";
-import { OWNER_ONLY_STATUSES, STATUSES, contentPath, type ContentKind, type ContentStatus } from "@/lib/types";
+import {
+  OWNER_ONLY_STATUSES,
+  STATUSES,
+  contentPath,
+  doneLabel,
+  type ContentKind,
+  type ContentStatus,
+} from "@/lib/types";
 
 export function StatusActions({
   id,
@@ -77,8 +84,8 @@ export function StatusActions({
     startTransition(async () => {
       const res = await deleteContent(id);
       if (res.ok) {
-        toast.success(kind === "blog" ? "Blog deleted." : "Content deleted.");
-        router.replace(kind === "blog" ? "/blogs" : "/board");
+        toast.success(kind === "blog" ? "Blog deleted." : kind === "email" ? "Email deleted." : "Content deleted.");
+        router.replace(kind === "blog" ? "/blogs" : kind === "email" ? "/emails" : "/board");
       } else toast.error(res.error);
     });
   }
@@ -93,7 +100,7 @@ export function StatusActions({
           <SelectContent>
             {STATUSES.map((s) => (
               <SelectItem key={s.id} value={s.id} disabled={!canApprove && OWNER_ONLY_STATUSES.includes(s.id)}>
-                {s.label}
+                {s.id === "done" ? doneLabel(kind) : s.label}
               </SelectItem>
             ))}
           </SelectContent>

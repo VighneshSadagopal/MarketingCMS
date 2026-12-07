@@ -1501,3 +1501,148 @@ drop policy if exists "broadcast_emails owner only" on public.broadcast_emails;
 drop policy if exists "broadcast_emails with access" on public.broadcast_emails;
 create policy "broadcast_emails with access" on public.broadcast_emails
   for all to authenticated using (public.can_open_page('emails')) with check (public.can_open_page('emails'));
+
+-- ---------------------------------------------------------------------------
+-- Email manager role, and broadcast emails as a third kind of content (kind = 'email'),
+-- with the same board columns, assignee, reviewer, comments and notifications as posts.
+-- Run the ALTER TYPE on its own first: a new enum value must be committed before use.
+-- ---------------------------------------------------------------------------
+alter type public.team_role add value if not exists 'email_manager';
+
+alter table public.content add column if not exists email_subject text;
+alter table public.content add column if not exists email_preheader text;
+alter table public.content add column if not exists email_html text;
+alter table public.content drop constraint if exists content_email_fields;
+alter table public.content add constraint content_email_fields check (
+  (email_subject is null or char_length(email_subject) <= 200)
+  and (email_preheader is null or char_length(email_preheader) <= 300)
+  and (email_html is null or octet_length(email_html) <= 1000000)
+);
+alter table public.content drop constraint if exists content_kind_check;
+alter table public.content add constraint content_kind_check check (kind in ('post', 'blog', 'email'));
+
+create or replace function public.is_email_manager()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and team_role = 'email_manager' and role <> 'owner');
+$$;
+grant execute on function public.is_email_manager() to authenticated;
+
+-- Emails: the owner and roles given Broadcast emails on the Permissions page.
+-- Posts and blogs: everyone except email managers.
+create or replace function public.can_see_kind(p_kind text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select case when p_kind = 'email' then public.can_open_page('emails') else not public.is_email_manager() end;
+$$;
+grant execute on function public.can_see_kind(text) to authenticated;
+
+drop policy if exists "content readable by team" on public.content;
+create policy "content readable by team" on public.content
+  for select to authenticated using (public.can_see_kind(kind));
+
+drop policy if exists "team creates content" on public.content;
+create policy "team creates content" on public.content
+  for insert to authenticated
+  with check (author_id = auth.uid() and public.can_see_kind(kind) and (kind = 'email' or not public.is_designer()));
+
+drop policy if exists "team updates content" on public.content;
+create policy "team updates content" on public.content
+  for update to authenticated using (public.can_see_kind(kind)) with check (public.can_see_kind(kind));
+
+drop policy if exists "author or owner deletes content" on public.content;
+create policy "author or owner deletes content" on public.content
+  for delete to authenticated
+  using ((author_id = auth.uid() or public.is_owner()) and public.can_see_kind(kind));
+
+-- Comments follow their post, blog or email.
+drop policy if exists "comments readable by team" on public.content_comments;
+create policy "comments readable by team" on public.content_comments
+  for select to authenticated using (exists (select 1 from public.content c where c.id = content_id));
+
+drop policy if exists "team writes comments" on public.content_comments;
+create policy "team writes comments" on public.content_comments
+  for insert to authenticated
+  with check (author_id = auth.uid() and kind in ('comment', 'change_request')
+              and exists (select 1 from public.content c where c.id = content_id));
+
+drop policy if exists "team resolves change requests" on public.content_comments;
+create policy "team resolves change requests" on public.content_comments
+  for update to authenticated
+  using (kind = 'change_request' and exists (select 1 from public.content c where c.id = content_id))
+  with check (kind = 'change_request');
+
+-- Email managers don't see post ideas (each idea is a post).
+drop policy if exists "ideas readable by team" on public.post_ideas;
+create policy "ideas readable by team" on public.post_ideas
+  for select to authenticated using (not public.is_email_manager());
+
+-- Emails: the owner, content approvers and email managers move them to Ready for schedule and Done / Sent.
+create or replace function public.content_before_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  if new.status is distinct from old.status
+     and new.status in ('ready_for_schedule', 'done')
+     and not (public.can_approve() or (new.kind = 'email' and public.is_email_manager())) then
+    raise exception 'Only the owner or an approver can move this to %', new.status using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+-- Email managers start with My work, Board, Calendar and Broadcast emails only (the owner can change it).
+insert into public.page_access (team_role, page, allowed) values
+  ('email_manager', 'board', true), ('email_manager', 'calendar', true), ('email_manager', 'emails', true),
+  ('email_manager', 'blogs', false), ('email_manager', 'campaigns', false),
+  ('email_manager', 'guidelines', false), ('email_manager', 'updates', false)
+on conflict (team_role, page) do nothing;
+
+-- Push links open the right page for posts, blogs and emails.
+create or replace function public.notification_push()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_secret text;
+  v_subs jsonb;
+  v_actor text;
+  v_kind text;
+  v_path text;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('endpoint', endpoint, 'keys',
+           jsonb_build_object('p256dh', p256dh, 'auth', auth))), '[]'::jsonb)
+  into v_subs from public.push_subscriptions where user_id = new.user_id;
+  if jsonb_array_length(v_subs) = 0 then return null; end if;
+
+  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'push_webhook_secret' limit 1;
+  if v_secret is null then return null; end if;
+
+  select full_name into v_actor from public.profiles where id = new.actor_id;
+  select kind into v_kind from public.content where id = new.content_id;
+  v_path := case v_kind when 'blog' then '/blogs/' when 'email' then '/emails/' else '/content/' end || new.content_id
+            || case when new.kind in ('comment', 'changes_suggested') then '#activity' else '' end;
+
+  perform net.http_post(
+    url := 'https://marketing-cms-beryl.vercel.app/api/push',
+    body := jsonb_build_object(
+      'title', 'DrupalAsia Marketing CMS',
+      'body', public.notification_text(new.kind, split_part(v_actor, ' ', 1), new.title, new.body, new.count),
+      'url', v_path,
+      'tag', new.id,
+      'subscriptions', v_subs),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', v_secret),
+    timeout_milliseconds := 5000);
+  return null;
+exception when others then
+  return null; -- a push problem must never block the notification itself
+end; $$;
+
+-- The earlier broadcast_emails table is replaced by content rows with kind = 'email'.
+insert into public.content (kind, title, status, email_subject, email_preheader, email_html, publish_at,
+                            author_id, platforms, position)
+select 'email', b.title,
+       (case b.status when 'ready' then 'ready_for_schedule' when 'sent' then 'done' else 'todo' end)::public.content_status,
+       b.subject, b.preheader, nullif(b.html, ''), b.send_at, b.created_by, '{}',
+       extract(epoch from now()) + row_number() over (order by b.send_at nulls last)
+from public.broadcast_emails b
+where not exists (select 1 from public.content c where c.kind = 'email' and c.title = b.title);
+
+drop table if exists public.broadcast_emails;
+drop function if exists public.broadcast_emails_touch();

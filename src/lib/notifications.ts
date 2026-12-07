@@ -1,5 +1,7 @@
+import { contentPath, type ContentKind } from "@/lib/types";
+
 export const NOTIFICATION_KINDS = [
-  { id: "assigned", label: "A post or blog is assigned to me" },
+  { id: "assigned", label: "A post, blog or email is assigned to me" },
   { id: "review_requested", label: "A card I review reaches Ready for review" },
   { id: "changes_suggested", label: "Changes are suggested on my post" },
   { id: "comment", label: "New comments on posts I'm on" },
@@ -23,7 +25,7 @@ export type AppNotification = {
   read_at: string | null;
   created_at: string;
   actor: { id: string; full_name: string | null; avatar_url: string | null } | null;
-  content: { kind: "post" | "blog" } | null;
+  content: { kind: ContentKind } | null;
 };
 
 /** Columns to select, with the actor's name and photo and whether it's a post or blog. */
@@ -60,7 +62,7 @@ export function notificationText(n: Pick<AppNotification, "kind" | "title" | "bo
 
 export function notificationHref(n: Pick<AppNotification, "kind" | "content_id" | "content">) {
   if (!n.content_id) return "/notifications";
-  const base = n.content?.kind === "blog" ? `/blogs/${n.content_id}` : `/content/${n.content_id}`;
+  const base = contentPath({ id: n.content_id, kind: n.content?.kind });
   return n.kind === "comment" || n.kind === "changes_suggested" ? `${base}#activity` : base;
 }
 

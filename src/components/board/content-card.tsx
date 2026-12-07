@@ -32,7 +32,8 @@ const dateTimeFmt = new Intl.DateTimeFormat("en-GB", {
 function dateLabel(c: Content) {
   if (!c.publish_at) return "No date";
   const d = new Date(c.publish_at);
-  if (c.status === "done") return `${c.kind === "blog" ? "Published" : "Posted"} ${dateFmt.format(d)}`;
+  if (c.status === "done")
+    return `${c.kind === "blog" ? "Published" : c.kind === "email" ? "Sent" : "Posted"} ${dateFmt.format(d)}`;
   if (c.status === "ready_for_schedule") return dateTimeFmt.format(d);
   return `Due ${dateFmt.format(d)}`;
 }
@@ -81,6 +82,11 @@ export function ContentCard({
           {readingMinutes(item.body).words ? `${readingMinutes(item.body).words} words` : "Idea, not written yet"}
         </span>
       ) : null}
+      {item.kind === "email" ? (
+        <span className="truncate text-[13px] font-semibold text-muted-foreground">
+          {item.email_html?.trim() ? (item.email_subject ?? "No subject line yet") : "Idea, no HTML yet"}
+        </span>
+      ) : null}
       {campaign ? <CampaignTag campaign={campaign} className="self-start" /> : null}
       <DeadlineLabel item={item} />
       {item.graphic_status ? (
@@ -125,9 +131,7 @@ export function ContentCard({
           >
             <span className="flex min-w-0 flex-col items-end leading-tight">
               <span className="text-[11px] font-semibold whitespace-nowrap text-muted-foreground">{roleText}</span>
-              <span className="truncate text-[13px] font-bold">
-                {person.full_name?.split(" ")[0] ?? "Team member"}
-              </span>
+              <span className="truncate text-[13px] font-bold">{person.full_name?.split(" ")[0] ?? "Team member"}</span>
             </span>
             <UserAvatar
               profile={person}

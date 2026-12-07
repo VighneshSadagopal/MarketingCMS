@@ -67,6 +67,7 @@ export const TEAM_ROLES = [
   { id: "content_manager", label: "Content manager" },
   { id: "content_approver", label: "Content approver" },
   { id: "designer", label: "Designer" },
+  { id: "email_manager", label: "Email manager" },
 ] as const;
 
 export type TeamRole = (typeof TEAM_ROLES)[number]["id"];
@@ -88,14 +89,24 @@ export function roleLabel(p: Pick<Profile, "role" | "team_role">) {
   return p.role === "owner" ? "Owner" : teamRoleLabel(p.team_role);
 }
 
-/** Designers don't create posts or ideas (enforced in the database too). */
+/** Designers and email managers don't create posts, blogs or ideas (enforced in the database too). */
 export function canCreateContent(p: Pick<Profile, "role" | "team_role">) {
-  return p.role === "owner" || p.team_role !== "designer";
+  return p.role === "owner" || (p.team_role !== "designer" && p.team_role !== "email_manager");
 }
 
-/** The owner and content approvers can move cards into Ready for schedule and Done / Posted. */
-export function canApprove(p: Pick<Profile, "role" | "team_role">) {
-  return p.role === "owner" || p.team_role === "content_approver";
+/**
+ * Who can move cards into Ready for schedule and Done: the owner and content approvers,
+ * and for emails also email managers (enforced in the database too).
+ */
+export function canApprove(p: Pick<Profile, "role" | "team_role">, kind: ContentKind = "post") {
+  return (
+    p.role === "owner" || p.team_role === "content_approver" || (kind === "email" && p.team_role === "email_manager")
+  );
+}
+
+/** Email managers work on emails only: no posts, blogs or post ideas (enforced in the database too). */
+export function isEmailManager(p: Pick<Profile, "role" | "team_role">) {
+  return p.role !== "owner" && p.team_role === "email_manager";
 }
 
 /** Pages the owner can open or close for each team role on the Permissions page. */
@@ -132,6 +143,12 @@ export type AppPage = (typeof APP_PAGES)[number]["id"];
 /** Which pages each team role can open. */
 export type PageAccess = Record<TeamRole, Record<AppPage, boolean>>;
 
+/** Email managers start with Board, Calendar and Broadcast emails only; other roles with each page's default. */
+export function pageDefault(role: TeamRole, page: (typeof APP_PAGES)[number]) {
+  if (role === "email_manager") return page.id === "board" || page.id === "calendar" || page.id === "emails";
+  return page.open;
+}
+
 /** The owner can open every page; everyone else follows the Permissions page. */
 export function canOpenPage(p: Pick<Profile, "role" | "team_role">, page: AppPage, access: PageAccess) {
   return p.role === "owner" || access[p.team_role]?.[page] === true;
@@ -144,11 +161,18 @@ export function isDesigner(p: Pick<Profile, "role" | "team_role">) {
 export type GraphicStatus = "requested" | "delivered";
 
 /** Social posts and blogs share one table and one workflow, but are kept apart everywhere in the app. */
-export type ContentKind = "post" | "blog";
+export type ContentKind = "post" | "blog" | "email";
 
-/** Where a post or blog lives in the app. */
+/** Where a post, blog or email lives in the app. */
 export function contentPath(item: { id: string; kind?: ContentKind | null }) {
-  return item.kind === "blog" ? `/blogs/${item.id}` : `/content/${item.id}`;
+  if (item.kind === "blog") return `/blogs/${item.id}`;
+  if (item.kind === "email") return `/emails/${item.id}`;
+  return `/content/${item.id}`;
+}
+
+/** What a card in the Done column is called for each kind. */
+export function doneLabel(kind: ContentKind) {
+  return kind === "email" ? "Done / Sent" : "Done / Posted";
 }
 
 /**
@@ -185,6 +209,10 @@ export type Content = {
   /** Blogs only: the article text and SEO keywords. */
   body: string | null;
   keywords: string | null;
+  /** Emails only: subject line, inbox preview text and the HTML template. */
+  email_subject: string | null;
+  email_preheader: string | null;
+  email_html: string | null;
   images: string[];
   author_id: string | null;
   assignee_id: string | null;
@@ -304,30 +332,4 @@ export type TeamMember = {
   user_id: string | null;
   full_name: string | null;
   avatar_url: string | null;
-};
-
-/** Broadcast emails: HTML templates with a target send date. Owner only for now. */
-export const EMAIL_STATUSES = [
-  { id: "draft", label: "Draft", dot: "#ffffff" },
-  { id: "ready", label: "Ready to send", dot: "#0462d2" },
-  { id: "sent", label: "Sent", dot: "#031a4b" },
-] as const;
-
-export type EmailStatus = (typeof EMAIL_STATUSES)[number]["id"];
-
-export function emailStatusMeta(id: EmailStatus) {
-  return EMAIL_STATUSES.find((s) => s.id === id) ?? EMAIL_STATUSES[0];
-}
-
-export type BroadcastEmail = {
-  id: string;
-  title: string;
-  subject: string | null;
-  preheader: string | null;
-  html: string;
-  status: EmailStatus;
-  send_at: string | null;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
 };

@@ -3,12 +3,12 @@ import { Plus } from "lucide-react";
 
 import { EmailsList } from "@/components/emails/emails-list";
 import { Button } from "@/components/ui/button";
-import { getBroadcastEmails } from "@/lib/data";
+import { getAllContent, getTeam } from "@/lib/data";
 
 export const metadata = { title: "Broadcast emails · DrupalAsia Marketing CMS" };
 
 export default async function EmailsPage() {
-  const emails = await getBroadcastEmails();
+  const [emails, team] = await Promise.all([getAllContent("email"), getTeam()]);
   return (
     <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -18,8 +18,11 @@ export default async function EmailsPage() {
           </span>
           <h1 className="text-[28px] leading-tight font-extrabold tracking-[-0.01em]">Broadcast emails</h1>
           <p className="text-[15px] text-muted-foreground">
-            HTML email templates with a target send date. They stay off the board and the calendar. Only the owner and
-            roles given Broadcast emails on the Permissions page can see them.
+            HTML emails with a target send date, an assignee and a reviewer. They move through the{" "}
+            <Link href="/board?view=emails" className="font-semibold text-blue-600">
+              email board
+            </Link>{" "}
+            and show on the email calendar.
           </p>
         </div>
         <Button asChild>
@@ -29,7 +32,7 @@ export default async function EmailsPage() {
           </Link>
         </Button>
       </div>
-      <EmailsList emails={emails} />
+      <EmailsList emails={emails} team={team} />
     </div>
   );
 }

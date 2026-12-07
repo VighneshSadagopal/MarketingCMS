@@ -26,6 +26,7 @@ import {
   campaignDateRange,
   contentPath,
   isDesigner,
+  isEmailManager,
   type Campaign,
   type GraphicStatus,
   readingMinutes,
@@ -51,7 +52,7 @@ function toLocalParts(iso: string | null) {
 }
 
 export function ContentForm({
-  team,
+  team: allTeam,
   me,
   campaigns,
   initial,
@@ -67,6 +68,8 @@ export function ContentForm({
   kind?: ContentKind;
 }) {
   const router = useRouter();
+  // Email managers can't open posts or blogs, so they aren't offered as assignee, reviewer or designer.
+  const team = useMemo(() => allTeam.filter((p) => !isEmailManager(p)), [allTeam]);
   const editing = !!initial;
   const isBlog = kind === "blog";
   const initialWhen = toLocalParts(initial?.publish_at ?? null);

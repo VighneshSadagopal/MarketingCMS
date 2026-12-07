@@ -7,6 +7,7 @@ import { ActivityFeed } from "@/components/content/activity-feed";
 import { DeadlineLabel } from "@/components/content/deadline-label";
 import { GraphicActions } from "@/components/content/graphic-actions";
 import { BlogPreview } from "@/components/content/blog-preview";
+import { EmailPreview } from "@/components/emails/email-preview";
 import { SocialPreviews } from "@/components/content/social-previews";
 import { StatusActions } from "@/components/content/status-actions";
 import { UserAvatar } from "@/components/user-avatar";
@@ -16,6 +17,7 @@ import { publicImageUrl } from "@/lib/supabase/client";
 import {
   canApprove,
   contentPath,
+  doneLabel,
   platformLabel,
   readingMinutes,
   statusMeta,
@@ -53,7 +55,7 @@ function Person({ label, profile, suffix }: { label: string; profile?: Profile; 
   );
 }
 
-/** The page for one post (/content/[id]) or one blog (/blogs/[id]). */
+/** The page for one post (/content/[id]), blog (/blogs/[id]) or email (/emails/[id]). */
 export async function ContentDetail({ id, suggest, kind }: { id: string; suggest?: string; kind: ContentKind }) {
   const [me, team, item, campaigns, comments] = await Promise.all([
     getCurrentProfile(),
@@ -66,6 +68,12 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
   // A blog opened at a post URL (or the other way round) goes to its own page.
   if (item.kind !== kind) redirect(contentPath(item));
   const isBlog = item.kind === "blog";
+  const isEmail = item.kind === "email";
+  const back = isBlog
+    ? { href: "/blogs", label: "Blogs" }
+    : isEmail
+      ? { href: "/emails", label: "Broadcast emails" }
+      : { href: "/board", label: "Board" };
 
   const byId = new Map(team.map((p) => [p.id, p]));
   const author = item.author_id ? byId.get(item.author_id) : undefined;
@@ -82,8 +90,8 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm font-semibold">
-        <Link href={isBlog ? "/blogs" : "/board"} className="text-blue-600">
-          {isBlog ? "Blogs" : "Board"}
+        <Link href={back.href} className="text-blue-600">
+          {back.label}
         </Link>
         <span aria-hidden className="text-muted-foreground">
           /
@@ -103,7 +111,7 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
                 className="size-2.5 rounded-full shadow-[inset_0_0_0_1.5px_rgba(3,26,75,0.35)]"
                 style={{ background: meta.dot }}
               />
-              {meta.label}
+              {item.status === "done" ? doneLabel(item.kind) : meta.label}
             </Badge>
           </div>
           {campaign ? (
@@ -154,7 +162,7 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
           kind={item.kind}
           status={item.status}
           openSuggest={suggest === "1"}
-          canApprove={canApprove(me)}
+          canApprove={canApprove(me, item.kind)}
           canDelete={isOwner || item.author_id === me.id}
         />
       </div>
@@ -171,13 +179,22 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
           />
         ) : null}
         <div className="flex flex-col gap-2">
-          <dt className="text-[13px] font-semibold text-muted-foreground">Target publish</dt>
+          <dt className="text-[13px] font-semibold text-muted-foreground">
+            {isEmail ? "Target send" : "Target publish"}
+          </dt>
           <dd className="flex min-h-8 items-center gap-2 text-[15px] font-bold">
             <CalendarDays className="size-[18px] text-blue-600" strokeWidth={2.5} aria-hidden />
             {item.publish_at ? when.format(new Date(item.publish_at)) : "Not scheduled"}
           </dd>
         </div>
-        {isBlog ? (
+        {isEmail ? (
+          <div className="flex flex-col gap-2">
+            <dt className="text-[13px] font-semibold text-muted-foreground">Subject line</dt>
+            <dd className="flex min-h-8 items-center text-[15px] font-bold">
+              {item.email_subject ?? <span className="font-medium text-muted-foreground">Not set</span>}
+            </dd>
+          </div>
+        ) : isBlog ? (
           <div className="flex flex-col gap-2">
             <dt className="text-[13px] font-semibold text-muted-foreground">Length</dt>
             <dd className="flex min-h-8 items-center gap-2 text-[15px] font-bold">
@@ -198,7 +215,9 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
         )}
       </dl>
 
-      {isBlog ? (
+      {isEmail ? (
+        <EmailPreview subject={item.email_subject} preheader={item.email_preheader} html={item.email_html} />
+      ) : isBlog ? (
         <BlogPreview item={item} imageUrls={imageUrls} />
       ) : (
         <SocialPreviews item={item} imageUrls={imageUrls} />

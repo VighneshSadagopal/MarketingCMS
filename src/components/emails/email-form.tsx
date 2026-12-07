@@ -2,21 +2,23 @@
 
 import { useDeferredValue, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Download, Monitor, Smartphone, Trash2, Upload } from "lucide-react";
+import { Copy, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 
+import { EmailPreview } from "@/components/emails/email-preview";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { friendlyDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/client";
-import { EMAIL_STATUSES, type BroadcastEmail, type EmailStatus } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { contentPath, type Content, type Profile } from "@/lib/types";
 
 /** The database refuses templates over 1 MB. */
 const MAX_HTML_BYTES = 1_000_000;
+const NONE = "none";
 
 function toLocalParts(iso: string | null) {
   if (!iso) return { date: "", time: "" };
@@ -36,20 +38,36 @@ function fileName(title: string) {
   return `${slug || "broadcast-email"}.html`;
 }
 
-export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
+/**
+ * Create or edit a broadcast email (content with kind 'email'). The HTML can come later,
+ * so an email can start as an idea with just a title, date and people.
+ */
+export function EmailForm({
+  team,
+  me,
+  initial,
+  defaultDate,
+}: {
+  /** People who can open emails: the only ones who can be assignee or reviewer. */
+  team: Profile[];
+  me: Profile;
+  initial?: Content;
+  defaultDate?: string;
+}) {
   const router = useRouter();
-  const editing = !!initial;
-  const start = toLocalParts(initial?.send_at ?? null);
+  const start = toLocalParts(initial?.publish_at ?? null);
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [subject, setSubject] = useState(initial?.subject ?? "");
-  const [preheader, setPreheader] = useState(initial?.preheader ?? "");
-  const [html, setHtml] = useState(initial?.html ?? "");
-  const [status, setStatus] = useState<EmailStatus>(initial?.status ?? "draft");
-  const [date, setDate] = useState(start.date);
+  const [brief, setBrief] = useState(initial?.brief ?? "");
+  const [subject, setSubject] = useState(initial?.email_subject ?? "");
+  const [preheader, setPreheader] = useState(initial?.email_preheader ?? "");
+  const [html, setHtml] = useState(initial?.email_html ?? "");
+  const [date, setDate] = useState(start.date || defaultDate || "");
   const [time, setTime] = useState(start.time || "10:00");
-  const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
+  const [assignee, setAssignee] = useState(initial ? (initial.assignee_id ?? NONE) : me.id);
+  const [reviewer, setReviewer] = useState(
+    initial ? (initial.reviewer_id ?? NONE) : (team.find((p) => p.role === "owner" && p.id !== me.id)?.id ?? NONE),
+  );
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // Typing in the HTML box shouldn't reload the preview on every keystroke.
   const previewHtml = useDeferredValue(html);
@@ -86,40 +104,54 @@ export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return toast.error("Add a title.");
-    if (!html.trim()) return toast.error("Add the email's HTML.");
     if (bytes > MAX_HTML_BYTES) return toast.error("The HTML is over 1 MB. Host images elsewhere and link them.");
     if (time && !date) return toast.error("Pick a target date, or clear the time.");
 
     setSaving(true);
     const row = {
       title: title.trim(),
-      subject: subject.trim() || null,
-      preheader: preheader.trim() || null,
-      html,
-      status,
-      send_at: date ? new Date(`${date}T${time || "10:00"}`).toISOString() : null,
+      brief: brief.trim() || null,
+      email_subject: subject.trim() || null,
+      email_preheader: preheader.trim() || null,
+      email_html: html.trim() ? html : null,
+      publish_at: date ? new Date(`${date}T${time || "10:00"}`).toISOString() : null,
+      assignee_id: assignee === NONE ? null : assignee,
+      reviewer_id: reviewer === NONE ? null : reviewer,
     };
     const supabase = createClient();
     const { data, error } = initial
-      ? await supabase.from("broadcast_emails").update(row).eq("id", initial.id).select("id").single()
-      : await supabase.from("broadcast_emails").insert(row).select("id").single();
+      ? await supabase.from("content").update(row).eq("id", initial.id).select("id").single()
+      : await supabase
+          .from("content")
+          .insert({ ...row, kind: "email", platforms: [], author_id: me.id })
+          .select("id")
+          .single();
     setSaving(false);
-    if (error) return toast.error(error.message);
-    toast.success(editing ? "Email saved." : "Email created.");
-    if (editing) router.refresh();
-    else router.push(`/emails/${data.id}`);
-  }
-
-  async function remove() {
-    if (!initial) return;
-    setSaving(true);
-    const { error } = await createClient().from("broadcast_emails").delete().eq("id", initial.id);
-    setSaving(false);
-    if (error) return toast.error(error.message);
-    toast.success("Email deleted.");
-    router.push("/emails");
+    if (error) return toast.error(friendlyDbError(error.message));
+    toast.success(initial ? "Email saved." : "Email created. It's in Todo on the email board.");
+    router.push(contentPath({ id: data.id, kind: "email" }));
     router.refresh();
   }
+
+  const people = (label: string, id: string, value: string, set: (v: string) => void, none: string) => (
+    <div className="flex flex-col gap-2">
+      <Label id={id}>{label}</Label>
+      <Select value={value} onValueChange={set}>
+        <SelectTrigger aria-labelledby={id}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE}>{none}</SelectItem>
+          {team.map((p) => (
+            <SelectItem key={p.id} value={p.id}>
+              {p.full_name ?? "Team member"}
+              {p.id === me.id ? " (you)" : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
 
   return (
     <div className="flex flex-wrap items-start gap-6">
@@ -137,6 +169,19 @@ export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
                 onChange={(e) => setTitle(e.target.value)}
               />
               <span className="text-[13px] text-muted-foreground">For the team; readers don&apos;t see it.</span>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email-brief">
+                Brief <span className="font-medium text-muted-foreground">(optional)</span>
+              </Label>
+              <Textarea
+                id="email-brief"
+                rows={3}
+                className="min-h-20"
+                placeholder="What the email is for, who gets it, links to include"
+                value={brief}
+                onChange={(e) => setBrief(e.target.value)}
+              />
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="email-subject">Subject line</Label>
@@ -160,31 +205,23 @@ export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
                 onChange={(e) => setPreheader(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-5">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-5">
               <div className="flex flex-col gap-2">
-                <Label htmlFor="email-date">Target date</Label>
+                <Label htmlFor="email-date">Target send date</Label>
                 <Input id="email-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="email-time">Time</Label>
                 <Input id="email-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="email-status">Status</Label>
-                <Select value={status} onValueChange={(v) => setStatus(v as EmailStatus)}>
-                  <SelectTrigger id="email-status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {EMAIL_STATUSES.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
             </div>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-5">
+              {people("Assignee", "email-assignee", assignee, setAssignee, "Unassigned")}
+              {people("Reviewer", "email-reviewer", reviewer, setReviewer, "No reviewer")}
+            </div>
+            <span className="-mt-2 text-[13px] text-muted-foreground">
+              Only people who can open Broadcast emails are listed (set on the Permissions page).
+            </span>
           </fieldset>
         </Card>
 
@@ -198,6 +235,7 @@ export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
                 accept=".html,.htm,text/html"
                 className="sr-only"
                 id="email-file"
+                tabIndex={-1}
                 onChange={(e) => loadFile(e.target.files)}
               />
               <Button type="button" variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
@@ -215,7 +253,9 @@ export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
             </div>
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between gap-2">
-                <Label htmlFor="email-html">HTML</Label>
+                <Label htmlFor="email-html">
+                  HTML <span className="font-medium text-muted-foreground">(add it now or later)</span>
+                </Label>
                 <span className="text-sm font-medium text-muted-foreground">
                   {bytes > 1000 ? `${Math.round(bytes / 1000)} KB` : `${bytes} bytes`} of 1 MB
                 </span>
@@ -238,93 +278,23 @@ export function EmailForm({ initial }: { initial?: BroadcastEmail }) {
           </fieldset>
         </Card>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            {editing ? (
-              confirmDelete ? (
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold">Delete this email for good?</span>
-                  <Button type="button" variant="destructive" size="sm" onClick={remove} disabled={saving}>
-                    Yes, delete
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setConfirmDelete(false)}>
-                    Keep it
-                  </Button>
-                </span>
-              ) : (
-                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-                  <Trash2 strokeWidth={2.5} />
-                  Delete
-                </Button>
-              )
-            ) : null}
-          </div>
-          <div className="flex gap-3">
-            <Button type="button" variant="outline" onClick={() => router.push("/emails")}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Create email"}
-            </Button>
-          </div>
+        <div className="flex justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => router.push(initial ? contentPath(initial) : "/emails")}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Saving…" : initial ? "Save changes" : "Create email"}
+          </Button>
         </div>
       </form>
 
-      <section
-        aria-labelledby="email-preview-h"
-        className="flex min-w-0 flex-[1_1_420px] flex-col gap-3 lg:sticky lg:top-6"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="email-preview-h" className="text-xl font-extrabold">
-            Preview
-          </h2>
-          <div role="group" aria-label="Preview width" className="flex gap-1">
-            {(
-              [
-                ["desktop", Monitor, "Desktop"],
-                ["mobile", Smartphone, "Mobile"],
-              ] as const
-            ).map(([id, Icon, label]) => (
-              <Button
-                key={id}
-                type="button"
-                size="sm"
-                variant={device === id ? "default" : "outline"}
-                aria-pressed={device === id}
-                onClick={() => setDevice(id)}
-              >
-                <Icon strokeWidth={2.5} />
-                {label}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-border bg-white">
-          <div className="flex flex-col gap-0.5 border-b border-border px-4 py-3 font-[system-ui]">
-            <span className="text-[13px] text-muted-foreground">From DrupalAsia</span>
-            <span className="truncate text-[15px] font-bold">{subject.trim() || "No subject line yet"}</span>
-            {preheader.trim() ? <span className="truncate text-[13px] text-muted-foreground">{preheader}</span> : null}
-          </div>
-          <div className="flex justify-center bg-ice-100 p-3">
-            {previewHtml.trim() ? (
-              <iframe
-                title="Email preview"
-                // No scripts, forms or same-origin access: the template can't touch the app.
-                sandbox=""
-                srcDoc={previewHtml}
-                className={cn(
-                  "h-[70vh] min-h-[480px] bg-white",
-                  device === "mobile" ? "w-[375px] max-w-full rounded-lg border border-border" : "w-full",
-                )}
-              />
-            ) : (
-              <p className="flex h-60 items-center text-sm font-semibold text-muted-foreground">
-                Add HTML to see the email here.
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
+      <div className="flex min-w-0 flex-[1_1_420px] flex-col lg:sticky lg:top-6">
+        <EmailPreview subject={subject} preheader={preheader} html={previewHtml} />
+      </div>
     </div>
   );
 }
