@@ -44,6 +44,21 @@ Built with Next.js 16 (App Router), shadcn/ui components, Tailwind CSS v4 and Su
 
 Until these are set, the bell works and push is simply off.
 
+## Claude connector (MCP)
+
+The app has an MCP endpoint at `/api/mcp` (Streamable HTTP), so Claude or another MCP client can read and write CMS content. It acts as the team member who connects it: the same row level security, triggers, notifications and activity log apply, and everything it does shows under their name. Code: `src/lib/mcp/` and `src/app/api/mcp/route.ts`.
+
+- **Tools**: `list_team`, `list_campaigns`, `list_content` (filter by kind, status, title, target dates), `get_content`, `create_content` and `update_content` for posts, blogs and emails. There is no delete tool. Writes follow the forms' rules: posts need a platform and copy for each, X and Mastodon limits, campaign dates, and DrupalAsia links get UTM tags on every save. Target dates and times are India time. Images and graphic requests stay in the app.
+- **Sign-in**: OAuth 2.1 through the project's Supabase Auth OAuth server. `/.well-known/oauth-protected-resource` tells clients to sign in there; Supabase sends people to `/oauth/consent` in this app, where they sign in with Google (if needed) and choose Allow or Deny. Only people on Team access can use it, and removing someone stops their connector straight away. No extra environment variables are needed.
+
+### Setting up the connector (one time)
+
+1. **Supabase → Authentication → OAuth Server**: turn on the OAuth 2.1 server, set **Authorization Path** to `/oauth/consent`, and turn on **Dynamic client registration** (Claude registers itself; every connection still needs Allow on the consent screen). The consent screen opens at the Site URL plus that path, so keep the Site URL as above.
+2. **Supabase → Project Settings → JWT Keys**: the project should sign tokens with an asymmetric key (RS256 or ES256), which Supabase recommends for the OAuth server.
+3. Deploy, then in Claude's connector settings choose **Add custom connector**, enter `https://marketing-cms-beryl.vercel.app/api/mcp` and connect. Sign in with Google and choose **Allow**.
+
+To see or revoke connected apps, use Supabase → Authentication → OAuth Apps.
+
 ## Performance
 
 - Vercel functions run in Tokyo (`hnd1`, see `vercel.json`), next to the Supabase project.
@@ -90,6 +105,8 @@ src/
   app/
     (app)/            signed-in pages: my work (/), board, calendar, campaigns, content, guidelines, team, profile
     auth/callback/    magic link and email confirmation handler
+    api/mcp/          MCP endpoint for Claude and other MCP clients
+    oauth/consent/    consent screen for connectors (Supabase OAuth server)
     login/            sign in / create account
   components/
     board/            Kanban board and cards (dnd-kit)
@@ -99,6 +116,7 @@ src/
     ui/               shadcn/ui components
   lib/
     supabase/         browser, server and proxy clients
+    mcp/              MCP tools and bearer-token check
     data.ts           server-side data access
     types.ts          statuses, platforms and row types
   proxy.ts            refreshes the session and guards routes
