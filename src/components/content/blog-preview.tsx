@@ -1,5 +1,7 @@
 import { ExternalLink } from "lucide-react";
 
+import { htmlToText, toHtml } from "@/lib/rich-text";
+import { sanitizeRichText } from "@/lib/sanitize-rich-text";
 import type { Content } from "@/lib/types";
 
 /** How the blog reads: cover, title, summary and text. */
@@ -21,8 +23,12 @@ export function BlogPreview({ item, imageUrls }: { item: Content; imageUrls: str
         )}
         <h3 className="text-[32px] leading-tight font-extrabold tracking-[-0.01em]">{item.title}</h3>
         {item.brief ? <p className="text-lg leading-relaxed text-muted-foreground">{item.brief}</p> : null}
-        {item.body ? (
-          <div className="text-[17px] leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere]">{item.body}</div>
+        {htmlToText(item.body).trim() ? (
+          <div
+            className="rich-text text-[17px] leading-[1.75] [overflow-wrap:anywhere]"
+            // Sanitized on the server: only the editor's formatting tags, no scripts or styles.
+            dangerouslySetInnerHTML={{ __html: sanitizeRichText(toHtml(item.body)) }}
+          />
         ) : (
           <p className="rounded-md bg-ice-100 px-4 py-3 text-sm font-semibold">
             Not written yet. This is still an idea: open Edit to write it.

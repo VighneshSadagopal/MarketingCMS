@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { friendlyDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/client";
+import { htmlToText } from "@/lib/rich-text";
 import { STATUSES, readingMinutes, statusMeta, type Content, type ContentStatus, type Profile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +25,7 @@ const ALL = "all";
 const IDEAS = "ideas";
 
 /** A blog idea is a blog that hasn't been written yet. */
-const isIdea = (b: Content) => !b.body?.trim();
+const isIdea = (b: Content) => !htmlToText(b.body).trim();
 
 export function BlogsView({
   blogs,

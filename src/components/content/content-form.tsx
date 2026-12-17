@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { RichTextEditor } from "@/components/rich-text-editor";
+import { htmlToText } from "@/lib/rich-text";
 import { friendlyDbError } from "@/lib/errors";
 import { createClient, publicImageUrl } from "@/lib/supabase/client";
 import { UTM_MEDIUM, tagLinks } from "@/lib/utm";
@@ -281,7 +283,8 @@ export function ContentForm({
         copy_instagram: !isBlog && platforms.includes("instagram") ? out.copy.instagram.trim() : null,
         copy_mastodon: !isBlog && mastoOn ? out.copy.mastodon.trim() : null,
         hashtags: isBlog ? null : hashtags.trim() || null,
-        body: isBlog ? body.trim() || null : null,
+        // HTML from the formatted text box; empty when only an idea.
+        body: isBlog && htmlToText(body).trim() ? body : null,
         keywords: isBlog ? keywords.trim() || null : null,
         link_url: out.link.trim() || null,
         images: paths,
@@ -413,19 +416,20 @@ export function ContentForm({
               <legend className="mb-5 text-xl font-extrabold">Blog</legend>
               <div className="flex flex-col gap-2">
                 <div className="flex items-baseline justify-between gap-2">
-                  <Label htmlFor="body">Blog text</Label>
+                  <Label id="body-label" htmlFor="body">
+                    Blog text
+                  </Label>
                   <span aria-live="polite" className="text-sm font-medium text-muted-foreground">
                     {readingMinutes(body).words} words
                     {readingMinutes(body).minutes ? ` · ${readingMinutes(body).minutes} min read` : ""}
                   </span>
                 </div>
-                <Textarea
+                <RichTextEditor
                   id="body"
-                  rows={18}
-                  className="min-h-80 leading-relaxed"
+                  labelledBy="body-label"
                   placeholder="Write the blog here. Leave it empty for now if this is just an idea."
                   value={body}
-                  onChange={(e) => setBody(e.target.value)}
+                  onChange={setBody}
                 />
               </div>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-5">

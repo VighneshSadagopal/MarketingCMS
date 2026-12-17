@@ -1,3 +1,5 @@
+import { htmlToText } from "@/lib/rich-text";
+
 export const STATUSES = [
   { id: "todo", label: "Todo", dot: "#ffffff" },
   { id: "changes_suggested", label: "Changes suggested", dot: "#f86802" },
@@ -186,7 +188,8 @@ export function waitingOnId(item: Pick<Content, "status" | "assignee_id" | "revi
 
 /** Rough reading time for a blog body (200 words a minute). */
 export function readingMinutes(text: string | null | undefined) {
-  const words = (text ?? "").trim().split(/\s+/).filter(Boolean).length;
+  // Blog text is HTML from the editor (or plain text in older blogs): count words, not tags.
+  const words = htmlToText(text).trim().split(/\s+/).filter(Boolean).length;
   return { words, minutes: words ? Math.max(1, Math.round(words / 200)) : 0 };
 }
 

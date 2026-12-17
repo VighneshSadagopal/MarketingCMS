@@ -56,19 +56,32 @@ const fieldShape = {
     .optional()
     .describe("Posts only. At least one of linkedin, x, instagram, mastodon (Mastodon / Facebook)."),
   copy_linkedin: z.string().nullable().optional().describe("Posts only. LinkedIn copy."),
-  copy_x: z.string().nullable().optional().describe(`Posts only. X copy, up to ${X_CHAR_LIMIT} characters (links don't count).`),
+  copy_x: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(`Posts only. X copy, up to ${X_CHAR_LIMIT} characters (links don't count).`),
   copy_x_reply: z.string().nullable().optional().describe("Posts only. Optional X first reply, no limit."),
   copy_instagram: z.string().nullable().optional().describe("Posts only. Instagram copy."),
   copy_mastodon: z
     .string()
     .nullable()
     .optional()
-    .describe(`Posts only. One copy for Mastodon and Facebook, up to ${MASTODON_CHAR_LIMIT} characters (each link counts as 23).`),
+    .describe(
+      `Posts only. One copy for Mastodon and Facebook, up to ${MASTODON_CHAR_LIMIT} characters (each link counts as 23).`,
+    ),
   hashtags: z.string().nullable().optional().describe("Posts only. Hashtags."),
   campaign_id: uuid.nullable().optional().describe("Posts only. Campaign id (see list_campaigns)."),
   link_url: z.string().nullable().optional().describe("Posts: shared link. Blogs: the published link."),
   // Blogs
-  body: z.string().nullable().optional().describe("Blogs only. The article text."),
+  body: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "Blogs only. The article text as HTML (p, h2–h4, strong, em, u, s, a, ul/ol/li, blockquote, pre/code, " +
+        "table, img, hr). Plain text also works: blank lines become paragraphs.",
+    ),
   keywords: z.string().nullable().optional().describe("Blogs only. SEO keywords."),
   // Emails
   email_subject: z.string().nullable().optional().describe("Emails only. Subject line."),
@@ -81,7 +94,9 @@ type Fields = { [K in keyof typeof fieldShape]?: z.infer<(typeof fieldShape)[K]>
 type Row = Record<string, unknown>;
 
 function text(data: unknown) {
-  return { content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] };
+  return {
+    content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }],
+  };
 }
 
 function failure(message: string) {
