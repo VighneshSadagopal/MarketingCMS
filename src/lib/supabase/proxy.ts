@@ -1,8 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-// Pages anyone can open without signing in.
-const PUBLIC_PATHS = ["/login", "/auth", "/public", "/api/push", "/sw.js", "/manifest.webmanifest"];
+// Pages anyone can open without signing in. /api/mcp checks its own bearer token, and /.well-known
+// serves the OAuth metadata that connectors read before they sign in.
+const PUBLIC_PATHS = [
+  "/login",
+  "/auth",
+  "/public",
+  "/api/push",
+  "/api/mcp",
+  "/.well-known",
+  "/sw.js",
+  "/manifest.webmanifest",
+];
+
+/** Cookie that brings people back to the connector consent screen after they sign in. */
+export const AFTER_LOGIN_COOKIE = "after_login";
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to /login. */
 export async function updateSession(request: NextRequest) {
@@ -37,7 +50,18 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
-    return NextResponse.redirect(url);
+    const redirect = NextResponse.redirect(url);
+    // A connector's sign-in lands on /oauth/consent: return there after Google sign-in.
+    if (path === "/oauth/consent") {
+      redirect.cookies.set(AFTER_LOGIN_COOKIE, `${path}${request.nextUrl.search}`, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: request.nextUrl.protocol === "https:",
+        path: "/",
+        maxAge: 60 * 10,
+      });
+    }
+    return redirect;
   }
 
   if (user && path === "/login") {

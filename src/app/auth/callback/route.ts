@@ -1,6 +1,7 @@
 import { revalidateTag } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { AFTER_LOGIN_COOKIE } from "@/lib/supabase/proxy";
 import { createClient } from "@/lib/supabase/server";
 
 /** Finishes Google sign-in, then checks the person is still on the team allowlist. */
@@ -30,5 +31,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/login?error=not_allowed`);
   }
 
-  return NextResponse.redirect(`${origin}/`);
+  // Back to the connector consent screen if that's where sign-in started (only that page, never another site).
+  const next = request.cookies.get(AFTER_LOGIN_COOKIE)?.value;
+  const target = next && next.startsWith("/oauth/consent?") ? next : "/";
+  const response = NextResponse.redirect(`${origin}${target}`);
+  if (next) response.cookies.delete(AFTER_LOGIN_COOKIE);
+  return response;
 }

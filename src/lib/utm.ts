@@ -58,3 +58,37 @@ export function utmCampaignsIn(texts: (string | null | undefined)[]) {
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count }));
 }
+
+export type PostLinks = {
+  platforms: string[];
+  copy: { linkedin: string; x: string; instagram: string; mastodon: string };
+  xReply: string;
+  link: string;
+};
+
+/**
+ * Tags every DrupalAsia link in a post's copy, X first reply and link field, with the same rules as
+ * the content form: utm_source per platform, utm_medium, and utm_campaign from the post's campaign.
+ */
+export function tagPostLinks(p: PostLinks, utmCampaign: string | null): PostLinks & { changed: number } {
+  let changed = 0;
+  const tag = (text: string, source: string) => {
+    const r = tagLinks(text, { source, campaign: utmCampaign });
+    changed += r.changed;
+    return r.text;
+  };
+  // The link field is shared by all platforms: tag it for the one platform, or as "social".
+  const only = p.platforms.length === 1 ? p.platforms[0] : null;
+  return {
+    platforms: p.platforms,
+    copy: {
+      linkedin: tag(p.copy.linkedin, "linkedin"),
+      x: tag(p.copy.x, "x"),
+      instagram: tag(p.copy.instagram, "instagram"),
+      mastodon: tag(p.copy.mastodon, "mastodon_facebook"),
+    },
+    xReply: tag(p.xReply, "x"),
+    link: tag(p.link, only ? (only === "mastodon" ? "mastodon_facebook" : only) : "social"),
+    changed,
+  };
+}
