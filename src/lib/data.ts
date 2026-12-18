@@ -18,6 +18,7 @@ import type {
   PostIdea,
   PageAccess,
   Profile,
+  Publication,
   TeamMember,
 } from "@/lib/types";
 
@@ -272,4 +273,21 @@ export async function getWorkFor(
 export async function getTeamWith(page: AppPage): Promise<Profile[]> {
   const [team, access] = await Promise.all([getTeam(), getPageAccess()]);
   return team.filter((p) => canOpenPage(p, page, access));
+}
+
+/** Owner only: how each platform of a post was published, and what's set up to publish with. */
+export async function getPublishing(contentId: string) {
+  const supabase = await createClient();
+  const [pubs, settings, linkedin] = await Promise.all([
+    supabase.from("publications").select("*").eq("content_id", contentId).order("platform"),
+    supabase.from("integration_settings").select("buffer_channels, linkedin_author_name").eq("id", 1).maybeSingle(),
+    supabase.rpc("linkedin_status"),
+  ]);
+  return {
+    publications: (pubs.data ?? []) as Publication[],
+    bufferChannels: Object.keys((settings.data?.buffer_channels as Record<string, unknown> | null) ?? {}),
+    linkedinAs: (linkedin.data as { connected?: boolean } | null)?.connected
+      ? (settings.data?.linkedin_author_name as string | null)
+      : null,
+  };
 }

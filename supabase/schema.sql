@@ -1646,3 +1646,242 @@ where not exists (select 1 from public.content c where c.kind = 'email' and c.ti
 
 drop table if exists public.broadcast_emails;
 drop function if exists public.broadcast_emails_touch();
+
+-- ---------------------------------------------------------------------------
+-- Publishing (owner only): Instagram, Mastodon and Facebook through Buffer; LinkedIn directly.
+-- publications: one row per post and platform (what was scheduled, and how it went).
+-- integration_settings: Buffer channel mapping and who LinkedIn posts as (no secrets).
+-- integration_tokens: the LinkedIn access token; no policies, so only the functions below read it.
+-- The publisher (/api/publish/run, every 5 minutes) calls the publishing_* functions with the
+-- same secret the push webhook uses (Vault: push_webhook_secret).
+-- ---------------------------------------------------------------------------
+create table if not exists public.publications (
+  id uuid primary key default gen_random_uuid(),
+  content_id uuid not null references public.content (id) on delete cascade,
+  platform text not null check (platform in ('linkedin', 'instagram', 'mastodon', 'facebook')),
+  provider text not null check (provider in ('buffer', 'linkedin')),
+  status text not null default 'scheduled' check (status in ('scheduled', 'posting', 'posted', 'failed', 'cancelled')),
+  scheduled_for timestamptz not null,
+  external_id text,
+  external_url text,
+  error text,
+  attempts int not null default 0,
+  created_by uuid default auth.uid() references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  posted_at timestamptz,
+  unique (content_id, platform)
+);
+create index if not exists publications_due_idx on public.publications (status, scheduled_for);
+
+alter table public.publications enable row level security;
+drop policy if exists "publications follow their post" on public.publications;
+create policy "publications follow their post" on public.publications
+  for select to authenticated using (exists (select 1 from public.content c where c.id = content_id));
+-- Only the owner schedules, retries or cancels publishing (the publisher itself uses the functions below).
+drop policy if exists "approvers manage publications" on public.publications;
+drop policy if exists "owner manages publications" on public.publications;
+create policy "owner manages publications" on public.publications
+  for all to authenticated using (public.is_owner()) with check (public.is_owner());
+
+create table if not exists public.integration_settings (
+  id int primary key default 1 check (id = 1),
+  buffer_org_id text,
+  -- { "instagram": {"id": "...", "name": "..."}, "mastodon": {...}, "facebook": {...} }
+  buffer_channels jsonb not null default '{}'::jsonb,
+  linkedin_author_urn text,
+  linkedin_author_name text,
+  updated_at timestamptz not null default now()
+);
+insert into public.integration_settings (id) values (1) on conflict (id) do nothing;
+alter table public.integration_settings enable row level security;
+drop policy if exists "settings readable by team" on public.integration_settings;
+create policy "settings readable by team" on public.integration_settings
+  for select to authenticated using (true);
+drop policy if exists "owner updates settings" on public.integration_settings;
+create policy "owner updates settings" on public.integration_settings
+  for update to authenticated using (public.is_owner()) with check (public.is_owner());
+
+create table if not exists public.integration_tokens (
+  provider text primary key check (provider in ('linkedin')),
+  access_token text not null,
+  refresh_token text,
+  expires_at timestamptz,
+  member_urn text not null,
+  member_name text,
+  -- [{ "urn": "urn:li:organization:1", "name": "DrupalAsia" }] when page access is approved
+  organizations jsonb not null default '[]'::jsonb,
+  scopes text,
+  connected_by uuid references public.profiles (id) on delete set null,
+  connected_at timestamptz not null default now()
+);
+alter table public.integration_tokens enable row level security;
+-- No policies: nobody reads tokens directly; the security definer functions below do.
+
+-- Owner: store a LinkedIn connection (called by /api/linkedin/callback with the owner's session).
+create or replace function public.linkedin_save_connection(
+  p_access_token text, p_refresh_token text, p_expires_at timestamptz,
+  p_member_urn text, p_member_name text, p_organizations jsonb, p_scopes text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_author text;
+begin
+  if not public.is_owner() then raise exception 'Only the owner can connect LinkedIn' using errcode = '42501'; end if;
+  insert into public.integration_tokens as t
+    (provider, access_token, refresh_token, expires_at, member_urn, member_name, organizations, scopes, connected_by, connected_at)
+  values ('linkedin', p_access_token, p_refresh_token, p_expires_at, p_member_urn, p_member_name,
+          coalesce(p_organizations, '[]'::jsonb), p_scopes, auth.uid(), now())
+  on conflict (provider) do update set
+    access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at,
+    member_urn = excluded.member_urn, member_name = excluded.member_name, organizations = excluded.organizations,
+    scopes = excluded.scopes, connected_by = excluded.connected_by, connected_at = excluded.connected_at;
+
+  -- Keep the chosen author if it's still available; otherwise post as the page if there's one, else the profile.
+  select linkedin_author_urn into v_author from public.integration_settings where id = 1;
+  if v_author is null or not (v_author = p_member_urn
+       or exists (select 1 from jsonb_array_elements(coalesce(p_organizations, '[]')) o where o->>'urn' = v_author)) then
+    update public.integration_settings set
+      linkedin_author_urn = coalesce(p_organizations->0->>'urn', p_member_urn),
+      linkedin_author_name = coalesce(p_organizations->0->>'name', p_member_name),
+      updated_at = now()
+    where id = 1;
+  end if;
+end; $$;
+grant execute on function public.linkedin_save_connection(text, text, timestamptz, text, text, jsonb, text) to authenticated;
+
+create or replace function public.linkedin_disconnect()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'Only the owner can disconnect LinkedIn' using errcode = '42501'; end if;
+  delete from public.integration_tokens where provider = 'linkedin';
+  update public.integration_settings set linkedin_author_urn = null, linkedin_author_name = null, updated_at = now() where id = 1;
+end; $$;
+grant execute on function public.linkedin_disconnect() to authenticated;
+
+-- Owner: choose whether LinkedIn posts go out as the profile or a page the connection can post for.
+create or replace function public.linkedin_set_author(p_urn text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_name text;
+begin
+  if not public.is_owner() then raise exception 'Only the owner can change this' using errcode = '42501'; end if;
+  select case when t.member_urn = p_urn then t.member_name
+              else (select o->>'name' from jsonb_array_elements(t.organizations) o where o->>'urn' = p_urn) end
+    into v_name from public.integration_tokens t where t.provider = 'linkedin';
+  if v_name is null then raise exception 'That LinkedIn account is not available'; end if;
+  update public.integration_settings set linkedin_author_urn = p_urn, linkedin_author_name = v_name, updated_at = now() where id = 1;
+end; $$;
+grant execute on function public.linkedin_set_author(text) to authenticated;
+
+-- Whether LinkedIn is connected (no token): everyone sees the basics; the owner also sees the pages.
+create or replace function public.linkedin_status()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce((
+    select jsonb_build_object(
+      'connected', true,
+      'member_urn', t.member_urn,
+      'member_name', t.member_name,
+      'expires_at', t.expires_at,
+      'scopes', t.scopes,
+      'organizations', case when public.is_owner() then t.organizations else '[]'::jsonb end)
+    from public.integration_tokens t where t.provider = 'linkedin'), jsonb_build_object('connected', false));
+$$;
+grant execute on function public.linkedin_status() to authenticated;
+
+-- The publisher's secret, checked inside each publishing_* function.
+create or replace function public.publishing_secret_ok(p_secret text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_secret is not null and p_secret = (
+    select decrypted_secret from vault.decrypted_secrets where name = 'push_webhook_secret' limit 1);
+$$;
+revoke all on function public.publishing_secret_ok(text) from public, anon, authenticated;
+
+-- Due work for the publisher: LinkedIn posts to send now (claimed as 'posting'), and Buffer posts
+-- whose time has passed, to check whether Buffer sent them.
+create or replace function public.publishing_due(p_secret text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_linkedin jsonb; v_buffer jsonb; v_token record;
+begin
+  if not public.publishing_secret_ok(p_secret) then raise exception 'Not allowed' using errcode = '42501'; end if;
+
+  with due as (
+    update public.publications p set status = 'posting', attempts = attempts + 1, updated_at = now()
+    where p.id in (
+      select id from public.publications
+      where provider = 'linkedin' and scheduled_for <= now() and attempts < 3
+        and (status = 'scheduled' or (status = 'posting' and updated_at < now() - interval '10 minutes'))
+      order by scheduled_for limit 5 for update skip locked)
+    returning p.*)
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', d.id, 'content_id', d.content_id,
+      'copy', c.copy_linkedin, 'hashtags', c.hashtags, 'link', c.link_url, 'images', to_jsonb(c.images), 'title', c.title)), '[]')
+    into v_linkedin
+  from due d join public.content c on c.id = d.content_id;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'external_id', p.external_id)), '[]') into v_buffer
+  from (select id, external_id from public.publications
+        where provider = 'buffer' and status = 'scheduled' and external_id is not null
+          and scheduled_for <= now() - interval '2 minutes'
+        order by scheduled_for limit 20) p;
+
+  select t.access_token, t.expires_at, s.linkedin_author_urn into v_token
+  from public.integration_tokens t, public.integration_settings s where t.provider = 'linkedin' and s.id = 1;
+
+  return jsonb_build_object(
+    'linkedin', v_linkedin,
+    'buffer', v_buffer,
+    'linkedin_token', v_token.access_token,
+    'linkedin_expires_at', v_token.expires_at,
+    'linkedin_author', v_token.linkedin_author_urn);
+end; $$;
+grant execute on function public.publishing_due(text) to anon, authenticated;
+
+-- Record how a publication went. When every platform of a post has gone out, the card moves to Done.
+create or replace function public.publishing_result(
+  p_secret text, p_id uuid, p_status text, p_external_id text, p_external_url text, p_error text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_content uuid;
+begin
+  if not public.publishing_secret_ok(p_secret) then raise exception 'Not allowed' using errcode = '42501'; end if;
+  if p_status not in ('scheduled', 'posted', 'failed') then raise exception 'Bad status'; end if;
+  update public.publications set
+    status = p_status,
+    external_id = coalesce(p_external_id, external_id),
+    external_url = coalesce(p_external_url, external_url),
+    error = case when p_status = 'failed' then p_error else null end,
+    posted_at = case when p_status = 'posted' then now() else posted_at end,
+    updated_at = now()
+  where id = p_id
+  returning content_id into v_content;
+
+  if p_status = 'posted' and v_content is not null and not exists (
+       select 1 from public.publications where content_id = v_content and status in ('scheduled', 'posting', 'failed')) then
+    perform set_config('app.publisher', 'on', true);
+    update public.content set status = 'done' where id = v_content and status <> 'done';
+  end if;
+end; $$;
+grant execute on function public.publishing_result(text, uuid, text, text, text, text) to anon, authenticated;
+
+-- The publisher may move a fully published post to Done.
+create or replace function public.content_before_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  if new.status is distinct from old.status
+     and new.status in ('ready_for_schedule', 'done')
+     and coalesce(current_setting('app.publisher', true), '') <> 'on'
+     and not (public.can_approve() or (new.kind = 'email' and public.is_email_manager())) then
+    raise exception 'Only the owner or an approver can move this to %', new.status using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+-- Every 5 minutes: publish due LinkedIn posts and check on Buffer posts.
+select cron.unschedule('publish-due') where exists (select 1 from cron.job where jobname = 'publish-due');
+select cron.schedule('publish-due', '*/5 * * * *', $cron$
+  select net.http_post(
+    url := 'https://marketing-cms-beryl.vercel.app/api/publish/run',
+    body := '{}'::jsonb,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-publish-secret',
+      (select decrypted_secret from vault.decrypted_secrets where name = 'push_webhook_secret' limit 1)),
+    timeout_milliseconds := 60000)
+$cron$);

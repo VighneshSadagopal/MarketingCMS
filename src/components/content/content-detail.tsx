@@ -9,10 +9,11 @@ import { GraphicActions } from "@/components/content/graphic-actions";
 import { BlogPreview } from "@/components/content/blog-preview";
 import { EmailPreview } from "@/components/emails/email-preview";
 import { SocialPreviews } from "@/components/content/social-previews";
+import { PublishingPanel } from "@/components/content/publishing-panel";
 import { StatusActions } from "@/components/content/status-actions";
 import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
-import { getCampaigns, getComments, getContent, getCurrentProfile, getTeam } from "@/lib/data";
+import { getCampaigns, getComments, getContent, getCurrentProfile, getPublishing, getTeam } from "@/lib/data";
 import { publicImageUrl } from "@/lib/supabase/client";
 import {
   canApprove,
@@ -86,6 +87,8 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
   const isOwner = me.role === "owner";
   const campaign = item.campaign_id ? campaigns.find((c) => c.id === item.campaign_id) : undefined;
   const openRequests = comments.filter((c) => c.kind === "change_request" && !c.resolved);
+  // Publishing to LinkedIn and Buffer is the owner's alone.
+  const publishing = isOwner && item.kind === "post" ? await getPublishing(item.id) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
@@ -214,6 +217,16 @@ export async function ContentDetail({ id, suggest, kind }: { id: string; suggest
           </div>
         )}
       </dl>
+
+      {publishing ? (
+        <PublishingPanel
+          contentId={item.id}
+          status={item.status}
+          publishAt={item.publish_at}
+          platforms={item.platforms}
+          {...publishing}
+        />
+      ) : null}
 
       {isEmail ? (
         <EmailPreview subject={item.email_subject} preheader={item.email_preheader} html={item.email_html} />

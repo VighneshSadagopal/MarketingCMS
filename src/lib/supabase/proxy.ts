@@ -8,6 +8,8 @@ const PUBLIC_PATHS = [
   "/auth",
   "/public",
   "/api/push",
+  // Called by the database cron job; checks its own secret.
+  "/api/publish/run",
   "/api/mcp",
   "/.well-known",
   "/sw.js",
@@ -35,7 +37,7 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
         },
       },
-    }
+    },
   );
 
   // Do not run code between createServerClient and getClaims(): it keeps the session in sync.

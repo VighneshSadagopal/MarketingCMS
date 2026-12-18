@@ -336,3 +336,18 @@ export type TeamMember = {
   full_name: string | null;
   avatar_url: string | null;
 };
+
+/** One platform of a post sent to Buffer or LinkedIn (owner only). */
+export type Publication = {
+  id: string;
+  content_id: string;
+  platform: "linkedin" | "instagram" | "mastodon" | "facebook";
+  provider: "buffer" | "linkedin";
+  status: "scheduled" | "posting" | "posted" | "failed" | "cancelled";
+  scheduled_for: string;
+  external_id: string | null;
+  external_url: string | null;
+  error: string | null;
+  posted_at: string | null;
+  updated_at: string;
+};
