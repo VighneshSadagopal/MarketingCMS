@@ -21,13 +21,15 @@ export function linkedinPageAccess() {
   return process.env.LINKEDIN_PAGE_ACCESS === "true";
 }
 
+/**
+ * Profile mode: the self-serve products (OpenID sign-in + Share on LinkedIn).
+ * Page mode: a separate app whose only product is the Community Management API, which has no
+ * OpenID sign-in, so the member is read with r_basicprofile instead.
+ */
 export function linkedinScopes() {
-  return [
-    "openid",
-    "profile",
-    "w_member_social",
-    ...(linkedinPageAccess() ? ["w_organization_social", "rw_organization_admin"] : []),
-  ];
+  return linkedinPageAccess()
+    ? ["r_basicprofile", "w_member_social", "w_organization_social", "rw_organization_admin"]
+    : ["openid", "profile", "w_member_social"];
 }
 
 export function linkedinAuthorizeUrl(redirectUri: string, state: string) {
@@ -86,6 +88,13 @@ async function failure(res: Response, what: string) {
 
 /** Who signed in: their member URN and name. */
 export async function linkedinMember(token: string) {
+  if (linkedinPageAccess()) {
+    const res = await fetch(`${API}/v2/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!res.ok) throw await failure(res, "profile lookup");
+    const u = (await res.json()) as { id: string; localizedFirstName?: string; localizedLastName?: string };
+    const name = [u.localizedFirstName, u.localizedLastName].filter(Boolean).join(" ");
+    return { urn: `urn:li:person:${u.id}`, name: name || "LinkedIn member" };
+  }
   const res = await fetch(`${API}/v2/userinfo`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
   if (!res.ok) throw await failure(res, "profile lookup");
   const u = (await res.json()) as { sub: string; name?: string };
